@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>FRMFNDR — search forms</title>
+  <meta name="description" content="Search for forms by aesthetic and shape. Inspiration for designers, without the endless scrolling.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="wordmark" href="#search" data-view="search">Frmfndr<sup>01</sup></a>
+    <nav class="nav">
+      <a href="#search" data-view="search">Search</a>
+      <a href="#saved" data-view="saved">Saved <span class="count" id="savedCount"></span></a>
+      <a href="#about" data-view="about">About</a>
+    </nav>
+    <div class="top-actions">
+      <button class="pill pill--ghost" id="installBtn" hidden>Install app</button>
+      <button class="pill pill--icon" id="settingsBtn" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- SEARCH VIEW -->
+  <main id="view-search" class="view">
+    <section class="hero">
+      <h1 class="title">Frmfndr<sup>01</sup></h1>
+      <p class="lede">Search forms, not feeds. Describe a shape, a material or a mood and pull references from open image libraries.</p>
+
+      <form class="search" id="searchForm" autocomplete="off">
+        <label class="sr-only" for="q">Describe your form</label>
+        <input id="q" name="q" type="search" placeholder="Describe your form" enterkeyhint="search">
+        <button class="go" type="submit" aria-label="Search">
+          <span>Search</span>
+          <i><svg viewBox="0 0 16 16" width="12" height="12"><path d="M5 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></i>
+        </button>
+      </form>
+
+      <div class="row">
+        <span class="label">/Aesthetic</span>
+        <div class="chips" id="aestheticChips" role="group" aria-label="Aesthetics"></div>
+      </div>
+      <div class="row">
+        <span class="label">/Context</span>
+        <div class="chips" id="contextChips" role="radiogroup" aria-label="Context"></div>
+      </div>
+
+      <div class="shaper">
+        <div class="shaper__preview" aria-hidden="true">
+          <svg viewBox="-60 -60 120 120" id="morph"><path id="morphPath" fill="none" stroke="currentColor" stroke-width="1"/></svg>
+        </div>
+        <div class="shaper__control">
+          <div class="shaper__ticks">
+            <button type="button" data-snap="0"><svg viewBox="0 0 40 40"><path d="M14 6c6-2 10 4 15 4s9 5 6 11-1 9-6 12-13 3-17-1-8-6-7-13 3-11 9-13z" fill="none" stroke="currentColor"/></svg><span>001</span>Soft / organic</button>
+            <button type="button" data-snap="50"><svg viewBox="0 0 40 40"><circle cx="13" cy="20" r="8" fill="none" stroke="currentColor"/><rect x="21" y="12" width="14" height="14" fill="none" stroke="currentColor"/><path d="M20 35l6-9 6 9z" fill="none" stroke="currentColor"/></svg><span>002</span>Primitive</button>
+            <button type="button" data-snap="100"><svg viewBox="0 0 40 40"><path d="M6 30L17 5l6 13 11-6-6 23-13-7z" fill="none" stroke="currentColor" stroke-linejoin="miter"/></svg><span>003</span>Angular</button>
+          </div>
+          <input type="range" id="shape" min="0" max="100" step="1" value="50" aria-label="Form: soft organic to angular" aria-valuetext="Primitive">
+          <div class="shaper__readout"><span class="label">/Form</span> <b id="shapeTerm">geometric</b></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="results">
+      <div class="results__head">
+        <span class="label">/Results</span>
+        <p id="status" class="status" aria-live="polite">Pick an aesthetic or describe a form to start.</p>
+      </div>
+      <div class="masonry" id="grid"></div>
+      <div id="sentinel" class="sentinel"></div>
+    </section>
+  </main>
+
+  <!-- SAVED VIEW -->
+  <main id="view-saved" class="view" hidden>
+    <section class="page-head">
+      <h2 class="title title--sm">Saved</h2>
+      <p class="lede">Your board. Stored in this browser only.</p>
+    </section>
+    <div class="masonry" id="savedGrid"></div>
+    <p class="empty" id="savedEmpty">Nothing saved yet. Hover a result and press the bookmark.</p>
+  </main>
+
+  <!-- ABOUT VIEW -->
+  <main id="view-about" class="view" hidden>
+    <section class="page-head">
+      <h2 class="title title--sm">About</h2>
+    </section>
+    <div class="about">
+      <div><span class="label">001</span><h3>Describe</h3><p>Type what you see in your head: a material, an object, a feeling. Add aesthetic chips like Solarpunk, Parametric or Glossy.</p></div>
+      <div><span class="label">002</span><h3>Shape</h3><p>Slide from soft, organic outlines through simple primitives to sharp angular forms. The search follows.</p></div>
+      <div><span class="label">003</span><h3>Collect</h3><p>Save references to your board and open any image at its source to check the credit and licence.</p></div>
+      <div><span class="label">004</span><h3>Sources</h3><p>Works out of the box with Openverse (openly licensed images). Add free Unsplash or Pexels keys in settings for more photography.</p></div>
+    </div>
+  </main>
+
+  <!-- LIGHTBOX -->
+  <dialog id="lightbox" class="lightbox">
+    <button class="close" data-close aria-label="Close">
+      <svg viewBox="0 0 16 16" width="14" height="14"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.4"/></svg>
+    </button>
+    <figure class="lb__media"><img id="lbImg" alt=""></figure>
+    <aside class="lb__info">
+      <span class="label" id="lbNum"></span>
+      <h3 id="lbTitle"></h3>
+      <dl>
+        <dt>Creator</dt><dd id="lbCreator"></dd>
+        <dt>Source</dt><dd id="lbSource"></dd>
+        <dt>Licence</dt><dd id="lbLicense"></dd>
+      </dl>
+      <div class="chips chips--sm" id="lbTags"></div>
+      <div class="lb__actions">
+        <button class="pill" id="lbSave">Save</button>
+        <a class="pill pill--ghost" id="lbOpen" target="_blank" rel="noopener">Open source ↗</a>
+        <button class="pill pill--ghost" id="lbSimilar">More like this</button>
+      </div>
+    </aside>
+  </dialog>
+
+  <!-- SETTINGS -->
+  <dialog id="settings" class="drawer">
+    <form method="dialog" class="drawer__inner" id="settingsForm">
+      <div class="drawer__head"><span class="label">/Settings</span><button class="close" value="cancel" aria-label="Close"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.4"/></svg></button></div>
+      <h3>Image sources</h3>
+      <label class="check"><input type="checkbox" name="openverse" checked> <span><b>Openverse</b> — openly licensed images. No key needed.</span></label>
+      <label class="field"><span><b>Unsplash</b> access key <a href="https://unsplash.com/developers" target="_blank" rel="noopener">get one ↗</a></span><input name="unsplash" type="password" placeholder="Paste key to enable" spellcheck="false"></label>
+      <label class="field"><span><b>Pexels</b> API key <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">get one ↗</a></span><input name="pexels" type="password" placeholder="Paste key to enable" spellcheck="false"></label>
+      <p class="fine">Keys stay in this browser and are sent only to that service.</p>
+      <h3>Results</h3>
+      <label class="check"><input type="checkbox" name="strict"> <span><b>Strict match</b> — don't broaden the search when few results come back.</span></label>
+      <div class="drawer__foot"><button class="pill" value="save">Save settings</button></div>
+    </form>
+  </dialog>
+
+  <template id="cardTpl">
+    <article class="card">
+      <button class="card__img" type="button"><img loading="lazy" decoding="async" alt=""></button>
+      <button class="card__save" type="button" aria-label="Save">
+        <svg viewBox="0 0 16 16" width="14" height="14"><path d="M4 2.5h8v11l-4-3-4 3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>
+      </button>
+      <footer class="card__meta"><span class="num"></span><span class="ttl"></span></footer>
+    </article>
+  </template>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
