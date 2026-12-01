@@ -1,54 +1,82 @@
 # FRMFNDR
 
-Search forms, not feeds. FRMFNDR is a small installable web app for designers. You describe a form, pick aesthetics like Solarpunk, Mid-Century, Parametric or Glossy, and slide between **soft / organic**, **primitive** and **angular**. References come back in a Pinterest-style masonry board.
+Search forms, not feeds. FRMFNDR is an installable web app for industrial and product designers. It searches a **curated library** of design blogs, grouped into Product & ID, CMF, Automotive, Interiors & Architecture and Biomimicry & Computational. You describe a form, add aesthetics like Parametric, Glossy or Mid-Century, and slide between **soft / organic**, **primitive** and **angular**.
 
-## Features
+Live: https://blastpheem.github.io/frmfndr/
 
-- **Describe your form**: free-text search, plus aesthetic chips (Solarpunk, Mid-Century, Parametric, Generative, Glossy, Techy, Soft, Angular, Emotive, Juxtaposed, Brutalist, Bauhaus, Biomorphic, Translucent, Chrome, Minimal).
-- **Context**: Product, Furniture, Architecture, Sculpture, Lighting or Vehicle.
-- **Form slider**: a live outline morphs from a soft blob through a primitive circle to an angular shard. Its position adds a shape term (organic → curved → geometric → faceted → angular) to the search.
-- **Smart broadening**: keyword engines match every word, so when results are thin FRMFNDR drops the weakest modifiers and tells you what it dropped. Turn this off with *Strict match* in settings.
-- **Masonry board** with infinite scroll, a lightbox showing credit and licence, "More like this", and a **Saved** board that stays in your browser.
-- **Installable** (PWA): install it from Chrome's address bar or the *Install app* button. The app shell works offline.
-- Searches can be shared: the URL holds the query, chips, context and slider position.
+## How it works
 
-## Image sources
+```
+data/sources.json  ──►  GitHub Action (daily)  ──►  data/index.json  ──►  app searches it in the browser
+ curated blogs,          scripts/build-index.mjs      the library
+ tags, IG accounts       Tumblr API (+ Instagram)
+```
 
-| Source | Key needed | Notes |
-| --- | --- | --- |
-| [Openverse](https://openverse.org) | No | Openly licensed images (Flickr, Wikimedia, museums…). Anonymous use is rate-limited. |
-| [Unsplash](https://unsplash.com/developers) | Free access key | High-quality photography. Paste the key in ⚙ Settings. |
-| [Pexels](https://www.pexels.com/api/) | Free API key | Paste the key in ⚙ Settings. |
+- **Curated, predictable:** results come only from the sources you list in `data/sources.json`. You get no random web images.
+- **Fast:** the whole library loads once and is searched locally. Searching never calls an API, and no keys are exposed in the browser.
+- **Ranking:** posts are matched against their tags and captions. Words you type must match. Aesthetic chips narrow and boost results. The form slider boosts posts tagged with soft/organic, primitive or angular vocabulary (see `js/vocab.js`).
+- **Optional open web:** Settings → *Also search the open web* adds Openverse results after the library.
 
-Keys are stored in `localStorage` and are sent only to their own service.
+## One-time setup
+
+### 1. Turn on GitHub Pages
+Repo **Settings → Pages → Build and deployment → Deploy from a branch → `main` / `(root)` → Save.**
+
+### 2. Get a Tumblr API key (free, about 2 minutes)
+1. Sign in to Tumblr and open https://www.tumblr.com/oauth/apps → **Register application**.
+2. Fill in any name (e.g. FRMFNDR), a description, website `https://blastpheem.github.io/frmfndr/`, a default callback URL (same URL), and your email.
+3. Copy the **OAuth Consumer Key**. That is your API key. You don't need the secret.
+
+### 3. Add the key to the repo
+Repo **Settings → Secrets and variables → Actions → New repository secret**
+- Name: `TUMBLR_API_KEY`
+- Value: the consumer key
+
+### 4. Build the library
+Repo **Actions → Refresh library → Run workflow**. The first run takes a few minutes. After that it runs daily and only fetches new posts.
+
+### Optional: Instagram
+Meta has no public feed API. The official route is the **Business Discovery API**, which lets *your* Instagram professional account read other professional accounts' recent posts. You need:
+1. An Instagram **Business or Creator** account linked to a **Facebook Page**.
+2. A Meta developer app (https://developers.facebook.com/apps) with the *Instagram API with Facebook Login* product and the `instagram_basic` and `pages_show_list` permissions.
+3. A **long-lived user access token** and your **Instagram user ID** (Graph API Explorer: `me/accounts` → page → `instagram_business_account`).
+
+Add them as repo secrets `IG_ACCESS_TOKEN` and `IG_USER_ID`. The next refresh then pulls the Instagram accounts listed in `data/sources.json`. Instagram image links expire, so Instagram posts are fully refreshed on every run. Long-lived tokens last about 60 days, so renew yours before it expires.
+
+## Editing sources
+
+Open `data/sources.json`. Each group has:
+- `tumblr`: blog names (the part after `tumblr.com/`)
+- `tags`: Tumblr-wide tag feeds (e.g. `"car design"`). These are broader, so keep them specific.
+- `instagram`: usernames, used only when Instagram is connected
+
+Saving the file on `main` triggers a refresh. `depth` is how many recent posts are kept per blog.
+
+Blogs checked in Dec 2026: of the originally proposed list, `design-is-fine`, `industrialdesign`, `colorcollective`, `carsthatnevermadeitetc` and `carbodydesign` no longer exist or are empty, so active replacements were used.
 
 ## Run locally
 
-There is no build step. Serve the folder over HTTP:
-
 ```bash
-python3 -m http.server 8080
-# open http://localhost:8080
+python3 -m http.server 8080            # app at http://localhost:8080
+TUMBLR_API_KEY=xxx node scripts/build-index.mjs   # rebuild the library locally (Node 18+)
 ```
-
-## Deploy (GitHub Pages)
-
-Settings → Pages → *Deploy from a branch* → `main` / `(root)`. The app is then live at `https://<user>.github.io/frmfndr/`. Chrome offers to install it from the address bar.
 
 ## Structure
 
 ```
-index.html            app shell
-css/style.css         theme: white, hairline outlines, cool greys, cobalt accent
-js/app.js             UI, search flow, lightbox, saved board, install prompt
-js/vocab.js           aesthetic / context / form-slider vocabulary and query building
-js/sources.js         Openverse, Unsplash and Pexels adapters
-js/shape.js           morphing outline for the slider
-js/masonry.js         shortest-column masonry layout
-js/store.js           localStorage helpers
-sw.js                 service worker (offline shell, image cache)
-manifest.webmanifest  PWA manifest
-icons/                app icons
+index.html                       app shell
+css/style.css                    theme: white, hairline outlines, cool greys, cobalt accent
+js/app.js                        UI, search flow, lightbox, saved board, install prompt
+js/library.js                    loads data/index.json and ranks results
+js/vocab.js                      aesthetic chips + form-slider vocabulary
+js/sources.js                    optional Openverse (open web) search
+js/shape.js · js/masonry.js      slider outline morph · masonry layout
+js/store.js                      localStorage helpers
+data/sources.json                curated sources (edit me)
+data/index.json                  the library (generated)
+scripts/build-index.mjs          library builder
+.github/workflows/refresh-library.yml   daily refresh
+sw.js · manifest.webmanifest · icons/   installable app (PWA)
 ```
 
-To tune results, edit the `q` (keyword) and `long` (natural-language) terms in `js/vocab.js`.
+Images belong to their creators. FRMFNDR links every result back to its original post.

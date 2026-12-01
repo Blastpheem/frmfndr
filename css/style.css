@@ -230,6 +230,9 @@ dialog::backdrop { background: rgba(244,245,247,.86); backdrop-filter: blur(6px)
 .lb__media img { max-height: 90vh; width: auto; object-fit: contain; }
 .lb__info { padding: 28px 24px; border-left: var(--hair) solid var(--line); overflow: auto; display: flex; flex-direction: column; gap: 14px; }
 .lb__info h3 { margin: 0; font-weight: 500; font-size: 22px; letter-spacing: -.02em; line-height: 1.15; overflow-wrap: anywhere; }
+.lb__caption { margin: 0; font-size: 13px; color: var(--ink-2); }
+.lb__caption:empty { display: none; }
+.fine code { font-family: var(--mono); font-size: 11px; background: var(--surface); padding: 1px 4px; border-radius: 4px; }
 .lb__info dl { display: grid; grid-template-columns: 70px 1fr; gap: 6px 10px; margin: 0; font-size: 13px; }
 .lb__info dt { color: var(--muted); }
 .lb__info dd { margin: 0; overflow-wrap: anywhere; }

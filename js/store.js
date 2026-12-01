@@ -9,7 +9,7 @@ const write = (k, v) => {
 };
 
 export const settings = {
-  get: () => ({ openverse: true, unsplash: '', pexels: '', strict: false, ...read('settings', {}) }),
+  get: () => ({ openWeb: false, ...read('settings', {}) }),
   set: (s) => write('settings', s),
 };
 
@@ -26,6 +26,6 @@ export const saved = {
 };
 
 export const lastState = {
-  get: () => read('state', null),
-  set: (s) => write('state', s),
+  get: () => read('state2', null),
+  set: (s) => write('state2', s),
 };

@@ -1,0 +1,47 @@
+{
+  "_readme": "Curated sources for the FRMFNDR library. Add or remove Tumblr blog names (the part after tumblr.com/) or Instagram usernames, then run the 'Refresh library' workflow. 'depth' is how many recent posts to keep per blog.",
+  "depth": 400,
+  "tagDepth": 120,
+  "groups": [
+    {
+      "id": "product",
+      "label": "Product & ID",
+      "keywords": ["industrial design", "product design", "object"],
+      "tumblr": ["industrialdesigners", "industrialdesignuniverse", "id-al", "theminimalisto", "freshdesignflow", "drawingisthinking", "research-lighting", "designboom"],
+      "tags": ["industrial design", "product design"],
+      "instagram": ["lemanoosh", "karim_rashid_official"]
+    },
+    {
+      "id": "cmf",
+      "label": "CMF",
+      "keywords": ["color", "material", "finish", "cmf", "palette", "texture"],
+      "tumblr": ["color-palettes", "cmfdesign"],
+      "tags": ["cmf", "cmf design", "material texture"],
+      "instagram": ["materialdistrict", "pantone"]
+    },
+    {
+      "id": "auto",
+      "label": "Automotive",
+      "keywords": ["car", "automotive", "vehicle", "transportation"],
+      "tumblr": ["cardesignmilestones", "carmaniacos", "cardesignerswithtape", "cardesignpics", "mardem-sketches"],
+      "tags": ["car design", "concept car"],
+      "instagram": ["cardesignnews", "italdesign_official"]
+    },
+    {
+      "id": "interiors",
+      "label": "Interiors & Architecture",
+      "keywords": ["interior", "architecture", "furniture", "space"],
+      "tumblr": ["designedinteriors", "dezeen", "archdigest"],
+      "tags": ["interior design", "furniture design"],
+      "instagram": ["archdigest", "dezeen"]
+    },
+    {
+      "id": "computational",
+      "label": "Biomimicry & Computational",
+      "keywords": ["parametric", "computational", "generative", "biomimicry", "voronoi"],
+      "tumblr": ["parametricworld", "design-precedent", "computationaldesign"],
+      "tags": ["parametric design", "biomimicry", "generative design"],
+      "instagram": ["parametric.architecture", "zha.world"]
+    }
+  ]
+}

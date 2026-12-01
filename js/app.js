@@ -1,6 +1,7 @@
 import { morphPath } from './shape.js';
-import { AESTHETICS, CONTEXTS, buildQueries, formZone } from './vocab.js';
-import { SOURCES } from './sources.js';
+import { AESTHETICS, DEFAULT_GROUPS, formZone } from './vocab.js';
+import { openverse } from './sources.js';
+import { loadLibrary, search } from './library.js';
 import { settings, saved, lastState } from './store.js';
 import { Masonry } from './masonry.js';
 
@@ -10,9 +11,12 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const state = {
   text: '',
   aesthetics: [],
-  context: 'any',
+  group: 'all',
   form: 50,
 };
+let library = null;
+let libraryError = '';
+const PAGE = 40;
 
 // Running search session
 let session = null;
@@ -32,7 +36,10 @@ function init() {
   bindScroll();
   updateSavedCount();
   registerSW();
-  runSearch();
+  loadLibrary()
+    .then((l) => { library = l; })
+    .catch((e) => { libraryError = e.message; })
+    .finally(() => { renderGroups(); runSearch(); });
 }
 
 function restoreState() {
@@ -40,12 +47,11 @@ function restoreState() {
   if (p.has('q') || p.has('a') || p.has('c') || p.has('f')) {
     state.text = p.get('q') || '';
     state.aesthetics = (p.get('a') || '').split(',').filter((id) => AESTHETICS.some((a) => a.id === id));
-    state.context = CONTEXTS.some((c) => c.id === p.get('c')) ? p.get('c') : 'any';
+    state.group = p.get('c') || 'all';
     state.form = clamp(+p.get('f') || 50, 0, 100);
   } else {
     const prev = lastState.get();
     if (prev) Object.assign(state, prev);
-    else Object.assign(state, { text: '', aesthetics: ['glossy'], context: 'product', form: 50 });
   }
   $('#q').value = state.text;
   $('#shape').value = state.form;
@@ -56,7 +62,7 @@ function persistState() {
   const p = new URLSearchParams();
   if (state.text) p.set('q', state.text);
   if (state.aesthetics.length) p.set('a', state.aesthetics.join(','));
-  if (state.context !== 'any') p.set('c', state.context);
+  if (state.group !== 'all') p.set('c', state.group);
   p.set('f', state.form);
   history.replaceState(null, '', `${location.pathname}?${p}${location.hash}`);
 }
@@ -76,15 +82,21 @@ function renderChips() {
     return b;
   }));
 
+  renderGroups();
+}
+
+function renderGroups() {
+  const groups = [{ id: 'all', label: 'All' }, ...(library?.groups?.length ? library.groups : DEFAULT_GROUPS)];
+  if (!groups.some((g) => g.id === state.group)) state.group = 'all';
   const cx = $('#contextChips');
-  cx.replaceChildren(...CONTEXTS.map((c) => {
+  cx.replaceChildren(...groups.map((c) => {
     const b = el('button', { className: 'chip', type: 'button', textContent: c.label });
     b.setAttribute('role', 'radio');
-    b.setAttribute('aria-checked', state.context === c.id);
+    b.setAttribute('aria-checked', state.group === c.id);
     b.onclick = () => {
-      state.context = c.id;
+      state.group = c.id;
       $$('.chip', cx).forEach((x) => x.setAttribute('aria-checked', x === b));
-      debouncedSearch();
+      debouncedSearch(120);
     };
     return b;
   }));
@@ -107,90 +119,70 @@ function debouncedSearch(ms = 350) {
   debounceT = setTimeout(() => { state.text = $('#q').value; runSearch(); }, ms);
 }
 
-async function runSearch() {
+function runSearch() {
   persistState();
   session?.ctrl.abort();
-  const s = settings.get();
-  const active = SOURCES.filter((src) => src.enabled(s));
-  const grid = $('#grid');
-  gridM.clear();
-  if (!active.length) { setStatus('No image sources are on. Turn one on in settings.'); return; }
-
-  const { attempts, long } = buildQueries(state);
-  if (!attempts.length) { setStatus('Pick an aesthetic or describe a form to start.'); return; }
-
   const ctrl = new AbortController();
-  const me = (session = { ctrl, seen: new Set(), count: 0, loading: true, per: [], s, long });
-  showSkeletons(grid, 12);
-  setStatus(`Searching for <em>${esc(attempts[0].q)}</em>…`);
-
-  const firstPages = await Promise.all(active.map(async (src) => {
-    const per = { src, page: 1, hasMore: false, query: null, dropped: [] };
-    try {
-      if (src.id === 'openverse') {
-        const tries = s.strict ? attempts.slice(0, 1) : attempts;
-        let best = null;
-        for (const a of tries) {
-          const r = await src.search({ q: a.q, long }, 1, ctrl.signal, s);
-          if (!best || r.items.length > best.r.items.length) best = { a, r };
-          if (r.items.length >= 10) break;
-        }
-        Object.assign(per, { query: { q: best.a.q, long }, dropped: best.a.dropped, hasMore: best.r.hasMore });
-        me.per.push(per);
-        return best.r.items;
-      }
-      const r = await src.search({ q: attempts[0].q, long }, 1, ctrl.signal, s);
-      Object.assign(per, { query: { q: attempts[0].q, long }, hasMore: r.hasMore });
-      me.per.push(per);
-      return r.items;
-    } catch (err) {
-      if (err.name === 'AbortError') throw err;
-      per.error = err.message || String(err);
-      me.per.push(per);
-      return [];
-    }
-  })).catch(() => null);
-
-  if (!firstPages || session !== me) return;
+  const s = settings.get();
+  const me = (session = { ctrl, seen: new Set(), count: 0, cards: [], shown: 0, loading: false, ow: null });
   gridM.clear();
-  appendItems(grid, interleave(firstPages));
-  me.loading = false;
 
-  const ov = me.per.find((p) => p.src.id === 'openverse');
-  const errs = me.per.filter((p) => p.error).map((p) => p.error);
-  const srcNames = me.per.filter((p) => !p.error).map((p) => p.src.name).join(', ');
-  const shown = ov?.query?.q || attempts[0].q;
-  let msg = me.count
-    ? `${me.count}${me.per.some((p) => p.hasMore) ? '+' : ''} forms for <em>${esc(shown)}</em> <span class="note">· ${esc(srcNames)}</span>`
-    : `Nothing found for <em>${esc(attempts[0].q)}</em>. Try fewer words or a different aesthetic.`;
-  if (me.count && ov && ov.dropped.length) msg += ` <span class="note">· broadened (dropped ${esc(ov.dropped.join(', '))})</span>`;
-  if (errs.length) msg += ` <span class="note">· ${esc(errs.join(' '))}</span>`;
-  setStatus(msg);
-  maybeLoadMore();
+  const groupLabel = (library?.groups || DEFAULT_GROUPS).find((g) => g.id === state.group)?.label;
+  const chipLabels = AESTHETICS.filter((a) => state.aesthetics.includes(a.id)).map((a) => a.label);
+  const where = state.group !== 'all' ? ` in <em>${esc(groupLabel || state.group)}</em>` : '';
+  const chipsTxt = chipLabels.length ? ` <span class="note">· ${esc(chipLabels.join(' + '))}</span>` : '';
+  const formTxt = ` <span class="note">· leaning ${esc(formZone(state.form).name)}</span>`;
+
+  let lead = '';
+  if (library && library.items.length) {
+    const { results, words } = search(library, state);
+    me.cards = results.map(toCard);
+    const n = me.cards.length;
+    const what = words.length ? ` for <em>${esc(state.text.trim())}</em>` : '';
+    lead = n
+      ? `${n.toLocaleString()} forms${what}${where}${chipsTxt}${formTxt}`
+      : `No library matches${what}${where}${chipsTxt}. Try fewer words, another category${s.openWeb ? '' : ', or turn on open-web search in settings'}.`;
+    lead += ` <span class="note">· ${library.sources} curated sources, updated ${esc(timeAgo(library.built))}</span>`;
+  } else if (libraryError || (library && !library.items.length)) {
+    lead = libraryError
+      ? `The curated library couldn't load (${esc(libraryError)}).`
+      : 'The curated library is empty — it fills after the first refresh. See the README for the one-time setup.';
+  }
+
+  if (s.openWeb) {
+    const q = [state.text.trim(), ...AESTHETICS.filter((a) => state.aesthetics.includes(a.id)).map((a) => a.q)].filter(Boolean).join(' ').trim();
+    if (q) me.ow = { q, page: 0, hasMore: true };
+    if (q && !me.cards.length) lead += ' <span class="note">· showing open-web results</span>';
+  }
+  setStatus(lead || 'Describe a form or pick an aesthetic.');
+  loadMore();
 }
 
 async function loadMore() {
   const me = session;
   if (!me || me.loading) return;
-  const pending = me.per.filter((p) => p.hasMore && !p.error);
-  if (!pending.length) return;
+  if (me.shown < me.cards.length) {
+    const next = me.cards.slice(me.shown, me.shown + PAGE);
+    me.shown += next.length;
+    appendItems($('#grid'), next);
+    maybeLoadMore();
+    return;
+  }
+  if (!me.ow || !me.ow.hasMore) return;
   me.loading = true;
-  const pages = await Promise.all(pending.map(async (p) => {
-    try {
-      p.page += 1;
-      const r = await p.src.search(p.query, p.page, me.ctrl.signal, me.s);
-      p.hasMore = r.hasMore && r.items.length > 0;
-      return r.items;
-    } catch (err) {
-      if (err.name === 'AbortError') return null;
-      p.hasMore = false;
-      return [];
-    }
-  }));
-  if (session !== me) return;
-  appendItems($('#grid'), interleave(pages.filter(Boolean)));
-  me.loading = false;
-  maybeLoadMore();
+  try {
+    me.ow.page += 1;
+    const r = await openverse.search(me.ow.q, me.ow.page, me.ctrl.signal);
+    me.ow.hasMore = r.hasMore && r.items.length > 0;
+    if (session !== me) return;
+    appendItems($('#grid'), r.items);
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+    me.ow.hasMore = false;
+    if (session === me) setStatus($('#status').innerHTML + ` <span class="note">· ${esc(err.message)}</span>`);
+  } finally {
+    if (session === me) { me.loading = false; maybeLoadMore(); }
+  }
 }
 
 function maybeLoadMore() {
@@ -201,11 +193,34 @@ function maybeLoadMore() {
   });
 }
 
-function interleave(lists) {
-  const out = [];
-  const max = Math.max(0, ...lists.map((l) => l.length));
-  for (let i = 0; i < max; i++) for (const l of lists) if (l[i]) out.push(l[i]);
-  return out;
+// Library item -> card
+function toCard(it) {
+  const ig = it.s === 'instagram';
+  const tag = it.via?.startsWith('tag:') ? it.via.slice(4) : '';
+  return {
+    id: it.id,
+    thumb: it.img,
+    full: it.full || it.img,
+    w: it.w || 4, h: it.h || 5, sized: !!(it.w && it.h),
+    title: it.t || it.x || 'Untitled',
+    creator: (ig ? '@' : '') + it.b,
+    creatorUrl: ig ? `https://www.instagram.com/${it.b}/` : `https://www.tumblr.com/${it.b}`,
+    source: (ig ? 'Instagram' : 'Tumblr') + (tag ? ` · #${tag}` : ''),
+    page: it.u,
+    license: '© original creator — see post',
+    licenseUrl: '',
+    tags: it.tags || [],
+    caption: it.x || '',
+  };
+}
+
+function timeAgo(iso) {
+  if (!iso) return 'never';
+  const d = (Date.now() - new Date(iso).getTime()) / 864e5;
+  if (d < 1) return 'today';
+  if (d < 2) return 'yesterday';
+  if (d < 30) return `${Math.floor(d)} days ago`;
+  return new Date(iso).toLocaleDateString();
 }
 
 /* ----------------------------------------------------------------- cards */
@@ -220,13 +235,17 @@ function makeCard(item, n, { onRemove } = {}) {
   if (item.color) frame.style.background = item.color;
   img.alt = item.title;
   img.src = item.thumb;
-  img.onload = () => img.classList.add('loaded');
+  img.onload = () => {
+    img.classList.add('loaded');
+    if (item.sized === false && img.naturalWidth) frame.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
+  };
   img.onerror = () => {
     if (item.full && img.src !== item.full) img.src = item.full;
     else node.remove();
   };
   $('.num', node).textContent = String(n).padStart(3, '0');
-  $('.ttl', node).textContent = item.title;
+  $('.ttl', node).textContent = item.creator?.startsWith('@') || item.id.startsWith('t:') ? item.creator : item.title;
+  $('.ttl', node).title = item.title;
   frame.onclick = () => openLightbox(item, n);
   const sv = $('.card__save', node);
   const sync = () => { const on = saved.has(item.id); sv.classList.toggle('on', on); sv.setAttribute('aria-label', on ? 'Remove from saved' : 'Save'); };
@@ -340,6 +359,7 @@ function openLightbox(item, n) {
   }
   $('#lbNum').textContent = String(n).padStart(3, '0');
   $('#lbTitle').textContent = item.title;
+  $('#lbCaption').textContent = item.caption && item.caption !== item.title ? item.caption : '';
   $('#lbCreator').replaceChildren(item.creatorUrl ? el('a', { href: item.creatorUrl, target: '_blank', rel: 'noopener', textContent: item.creator }) : item.creator);
   $('#lbSource').textContent = item.source;
   $('#lbLicense').replaceChildren(item.licenseUrl ? el('a', { href: item.licenseUrl, target: '_blank', rel: 'noopener', textContent: item.license || 'See source' }) : (item.license || 'See source'));
@@ -397,21 +417,13 @@ function bindSettings() {
   const f = $('#settingsForm');
   $('#settingsBtn').onclick = () => {
     const s = settings.get();
-    f.openverse.checked = s.openverse !== false;
-    f.unsplash.value = s.unsplash || '';
-    f.pexels.value = s.pexels || '';
-    f.strict.checked = !!s.strict;
+    f.openWeb.checked = !!s.openWeb;
     dlg.showModal();
   };
   dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
   dlg.addEventListener('close', () => {
     if (dlg.returnValue !== 'save') return;
-    settings.set({
-      openverse: f.openverse.checked,
-      unsplash: f.unsplash.value.trim(),
-      pexels: f.pexels.value.trim(),
-      strict: f.strict.checked,
-    });
+    settings.set({ openWeb: f.openWeb.checked });
     toast('Settings saved');
     runSearch();
   });

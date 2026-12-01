@@ -1,0 +1,286 @@
+#!/usr/bin/env node
+// Builds data/index.json — the FRMFNDR library — from the curated sources in data/sources.json.
+//
+//   TUMBLR_API_KEY=xxx node scripts/build-index.mjs
+//
+// Optional Instagram (Meta Business Discovery API):
+//   IG_USER_ID=<your IG business account id> IG_ACCESS_TOKEN=<long-lived token>
+//
+// Runs incrementally: posts already in the index are kept, only newer posts are fetched.
+// Uses only Node 18+ built-ins.
+
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const SOURCES = join(ROOT, 'data/sources.json');
+const INDEX = join(ROOT, 'data/index.json');
+
+const TUMBLR_KEY = process.env.TUMBLR_API_KEY || '';
+const TUMBLR_API = process.env.TUMBLR_API_BASE || 'https://api.tumblr.com/v2';
+const IG_USER = process.env.IG_USER_ID || '';
+const IG_TOKEN = process.env.IG_ACCESS_TOKEN || '';
+const IG_API = process.env.IG_API_BASE || 'https://graph.facebook.com/v21.0';
+const FULL = process.argv.includes('--full'); // ignore existing index and re-crawl
+
+const NSFW = /\b(nsfw|18\+|porn|nude|nudity|lewd|sexy|onlyfans|hentai)\b/i;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let calls = 0;
+
+async function getJSON(url, tries = 3) {
+  for (let i = 0; i < tries; i++) {
+    calls++;
+    try {
+      const res = await fetch(url, { headers: { 'User-Agent': 'frmfndr-index/1.0' } });
+      if (res.status === 429) { await sleep(5000 * (i + 1)); continue; }
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = body?.meta?.msg || body?.error?.message || res.statusText;
+        const err = new Error(`${res.status} ${msg}`);
+        err.status = res.status;
+        throw err;
+      }
+      return body;
+    } catch (e) {
+      if (e.status && e.status < 500) throw e;
+      if (i === tries - 1) throw e;
+      await sleep(1500 * (i + 1));
+    }
+  }
+}
+
+/* ------------------------------------------------------------- helpers */
+const decode = (s) => s
+  .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+  .replace(/&quot;/g, '"').replace(/&#39;|&#x27;|&rsquo;|&lsquo;/g, "'").replace(/&ldquo;|&rdquo;/g, '"')
+  .replace(/&mdash;/g, '—').replace(/&ndash;/g, '–').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n));
+const stripHtml = (h = '') => decode(String(h).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
+const normTag = (t) => String(t).toLowerCase().replace(/^#/, '').trim();
+
+function bestSize(sizes, target = 500) {
+  if (!sizes?.length) return null;
+  const sorted = [...sizes].sort((a, b) => a.width - b.width);
+  return sorted.find((s) => s.width >= target) || sorted[sorted.length - 1];
+}
+
+// Images inside HTML (text posts, NPF-converted photo posts, reblog trails)
+function imagesFromHtml(html = '') {
+  const out = [];
+  for (const m of String(html).matchAll(/<img\b[^>]*>/gi)) {
+    const tag = m[0];
+    const src = (tag.match(/\ssrc="([^"]+)"/) || [])[1];
+    if (!src || !/media\.tumblr\.com|\.(jpe?g|png|webp|gif)/i.test(src)) continue;
+    const w = +(tag.match(/data-orig-width="(\d+)"/) || [])[1] || +(tag.match(/\swidth="(\d+)"/) || [])[1] || 0;
+    const h = +(tag.match(/data-orig-height="(\d+)"/) || [])[1] || +(tag.match(/\sheight="(\d+)"/) || [])[1] || 0;
+    // Prefer a ~640px variant from srcset when present
+    const srcset = (tag.match(/srcset="([^"]+)"/) || [])[1] || '';
+    const variants = srcset.split(',').map((s) => s.trim().split(/\s+/)).filter((p) => p[0]).map(([u, d]) => ({ u, w: parseInt(d, 10) || 0 }));
+    const mid = variants.sort((a, b) => a.w - b.w).find((v) => v.w >= 500);
+    const big = variants[variants.length - 1];
+    out.push({ thumb: mid?.u || src, full: big?.u || src, w, h });
+  }
+  return out;
+}
+
+function isClean(p) {
+  if (p.is_nsfw) return false;
+  if (p.classification && p.classification !== 'clean') return false;
+  if (p.has_community_label || (p.community_labels && p.community_labels.length)) return false;
+  const tags = (p.tags || []).join(' ');
+  return !NSFW.test(tags) && !NSFW.test(p.summary || '');
+}
+
+/* -------------------------------------------------------------- tumblr */
+function tumblrItem(p, group, via) {
+  if (!isClean(p)) return null;
+  let img = null;
+  if (p.photos?.length) {
+    const ph = p.photos[0];
+    const t = bestSize(ph.alt_sizes, 500) || ph.original_size;
+    img = { thumb: t.url, full: ph.original_size?.url || t.url, w: ph.original_size?.width || t.width, h: ph.original_size?.height || t.height };
+  } else {
+    const html = [p.body, p.caption, ...(p.trail || []).map((t) => t.content_raw || t.content)].join(' ');
+    img = imagesFromHtml(html)[0] || null;
+  }
+  if (!img || !img.thumb) return null;
+  const text = stripHtml(p.caption || p.body || (p.trail || []).map((t) => t.content_raw || t.content).join(' ') || '');
+  const title = stripHtml(p.summary || '') || clip(text, 90) || '';
+  return {
+    id: 't:' + (p.id_string || p.id),
+    s: 'tumblr',
+    b: p.blog_name,
+    g: group,
+    via,
+    img: img.thumb,
+    full: img.full,
+    w: img.w || 0,
+    h: img.h || 0,
+    t: clip(title, 120),
+    x: clip(text, 260),
+    tags: [...new Set((p.tags || []).map(normTag))].slice(0, 20),
+    u: p.post_url || p.short_url,
+    d: p.timestamp,
+    n: p.note_count || 0,
+  };
+}
+
+async function crawlBlog(blog, group, depth, known) {
+  const items = [];
+  let offset = 0;
+  let total = Infinity;
+  while (offset < Math.min(Math.ceil(depth * 1.25), total)) {
+    const url = `${TUMBLR_API}/blog/${encodeURIComponent(blog)}.tumblr.com/posts?api_key=${TUMBLR_KEY}&limit=20&offset=${offset}&reblog_info=false`;
+    const data = await getJSON(url);
+    const posts = data.response?.posts || [];
+    total = data.response?.total_posts ?? total;
+    if (!posts.length) break;
+    let hitKnown = false;
+    for (const p of posts) {
+      if (known.has('t:' + (p.id_string || p.id))) { hitKnown = true; continue; }
+      const it = tumblrItem(p, group, 'blog');
+      if (it) items.push(it);
+    }
+    offset += posts.length;
+    if (hitKnown || items.length >= depth) break;
+    await sleep(250);
+  }
+  return items;
+}
+
+async function crawlTag(tag, group, depth, known) {
+  const items = [];
+  let before = 0;
+  for (let page = 0; page < Math.ceil(depth / 20) + 2 && items.length < depth; page++) {
+    const url = `${TUMBLR_API}/tagged?tag=${encodeURIComponent(tag)}&api_key=${TUMBLR_KEY}&limit=20${before ? `&before=${before}` : ''}`;
+    const data = await getJSON(url);
+    const posts = data.response || [];
+    if (!posts.length) break;
+    let hitKnown = false;
+    for (const p of posts) {
+      if (known.has('t:' + (p.id_string || p.id))) { hitKnown = true; continue; }
+      const it = tumblrItem(p, group, 'tag:' + tag);
+      if (it) items.push(it);
+    }
+    before = posts[posts.length - 1].timestamp;
+    if (hitKnown) break;
+    await sleep(250);
+  }
+  return items;
+}
+
+/* ----------------------------------------------------------- instagram */
+async function crawlInstagram(username, group) {
+  const fields = `business_discovery.username(${username}){username,media.limit(60){id,caption,media_type,media_url,thumbnail_url,permalink,timestamp,like_count,children{media_type,media_url}}}`;
+  const url = `${IG_API}/${IG_USER}?fields=${encodeURIComponent(fields)}&access_token=${encodeURIComponent(IG_TOKEN)}`;
+  const data = await getJSON(url);
+  const media = data.business_discovery?.media?.data || [];
+  return media.map((m) => {
+    let src = null;
+    if (m.media_type === 'IMAGE') src = m.media_url;
+    else if (m.media_type === 'CAROUSEL_ALBUM') src = (m.children?.data || []).find((c) => c.media_type === 'IMAGE')?.media_url || m.media_url;
+    else if (m.media_type === 'VIDEO') src = m.thumbnail_url;
+    if (!src) return null;
+    const caption = m.caption || '';
+    const tags = [...caption.matchAll(/#([\p{L}\p{N}_]+)/gu)].map((x) => normTag(x[1]));
+    const text = caption.replace(/#[\p{L}\p{N}_]+/gu, '').replace(/\s+/g, ' ').trim();
+    if (NSFW.test(caption)) return null;
+    return {
+      id: 'ig:' + m.id,
+      s: 'instagram',
+      b: username,
+      g: group,
+      via: 'instagram',
+      img: src,
+      full: src,
+      w: 0, h: 0,
+      t: clip(text.split(/[.!?\n]/)[0] || text, 120),
+      x: clip(text, 260),
+      tags: [...new Set(tags)].slice(0, 20),
+      u: m.permalink,
+      d: Math.floor(new Date(m.timestamp).getTime() / 1000),
+      n: m.like_count || 0,
+    };
+  }).filter(Boolean);
+}
+
+/* ---------------------------------------------------------------- main */
+async function main() {
+  const cfg = JSON.parse(await readFile(SOURCES, 'utf8'));
+  let prev = { items: [] };
+  if (!FULL) { try { prev = JSON.parse(await readFile(INDEX, 'utf8')); } catch { /* first run */ } }
+
+  // Instagram media URLs expire, so Instagram items are always replaced, never kept.
+  const keep = (prev.items || []).filter((it) => it.s !== 'instagram');
+  const known = new Set(keep.map((it) => it.id));
+  const fresh = [];
+  const report = [];
+
+  if (!TUMBLR_KEY) {
+    console.warn('TUMBLR_API_KEY is not set — skipping Tumblr.');
+  } else {
+    for (const g of cfg.groups) {
+      for (const blog of g.tumblr || []) {
+        try {
+          const got = await crawlBlog(blog, g.id, cfg.depth || 400, known);
+          fresh.push(...got);
+          report.push(`tumblr  ${blog.padEnd(28)} +${got.length}`);
+        } catch (e) { report.push(`tumblr  ${blog.padEnd(28)} ERROR ${e.message}`); }
+      }
+      for (const tag of g.tags || []) {
+        try {
+          const got = await crawlTag(tag, g.id, cfg.tagDepth || 120, known);
+          fresh.push(...got);
+          report.push(`tag     #${tag.padEnd(27)} +${got.length}`);
+        } catch (e) { report.push(`tag     #${tag.padEnd(27)} ERROR ${e.message}`); }
+      }
+    }
+  }
+
+  if (IG_USER && IG_TOKEN) {
+    for (const g of cfg.groups) {
+      for (const u of g.instagram || []) {
+        try {
+          const got = await crawlInstagram(u, g.id);
+          fresh.push(...got);
+          report.push(`insta   @${u.padEnd(27)} ${got.length}`);
+        } catch (e) { report.push(`insta   @${u.padEnd(27)} ERROR ${e.message}`); }
+      }
+    }
+  } else {
+    console.log('Instagram credentials not set — skipping Instagram.');
+  }
+
+  // Merge, dedupe by id and by image, cap per source.
+  const byId = new Map();
+  for (const it of [...fresh, ...keep]) if (!byId.has(it.id)) byId.set(it.id, it);
+  const seenImg = new Set();
+  const perSource = new Map();
+  const capFor = (it) => (it.via?.startsWith('tag:') ? cfg.tagDepth || 120 : cfg.depth || 400);
+  const allowedBlogs = new Set(cfg.groups.flatMap((g) => [...(g.tumblr || []), ...(g.instagram || [])]));
+  const allowedTags = new Set(cfg.groups.flatMap((g) => (g.tags || []).map((t) => 'tag:' + t)));
+  const items = [...byId.values()]
+    .filter((it) => (it.via?.startsWith('tag:') ? allowedTags.has(it.via) : allowedBlogs.has(it.b)))
+    .sort((a, b) => b.d - a.d)
+    .filter((it) => {
+      const imgKey = it.img.replace(/\/s\d+x\d+\//, '/');
+      if (seenImg.has(imgKey)) return false;
+      seenImg.add(imgKey);
+      const key = it.via?.startsWith('tag:') ? it.via : it.b;
+      const n = (perSource.get(key) || 0) + 1;
+      perSource.set(key, n);
+      return n <= capFor(it);
+    });
+
+  const groups = cfg.groups.map(({ id, label, keywords }) => ({ id, label, keywords }));
+  const out = { v: 1, built: new Date().toISOString(), count: items.length, groups, items };
+  await mkdir(dirname(INDEX), { recursive: true });
+  await writeFile(INDEX, JSON.stringify(out));
+
+  console.log(report.join('\n'));
+  console.log(`\n${items.length} items in library (${fresh.length} new, ${calls} API calls).`);
+  if (!TUMBLR_KEY && !(IG_USER && IG_TOKEN)) process.exitCode = 1;
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

@@ -34,7 +34,7 @@
   <main id="view-search" class="view">
     <section class="hero">
       <h1 class="title">Frmfndr<sup>01</sup></h1>
-      <p class="lede">Search forms, not feeds. Describe a shape, a material or a mood and pull references from open image libraries.</p>
+      <p class="lede">Search forms, not feeds. A curated library of industrial, product, CMF, automotive and computational design, searchable by shape and mood.</p>
 
       <form class="search" id="searchForm" autocomplete="off">
         <label class="sr-only" for="q">Describe your form</label>
@@ -50,8 +50,8 @@
         <div class="chips" id="aestheticChips" role="group" aria-label="Aesthetics"></div>
       </div>
       <div class="row">
-        <span class="label">/Context</span>
-        <div class="chips" id="contextChips" role="radiogroup" aria-label="Context"></div>
+        <span class="label">/Category</span>
+        <div class="chips" id="contextChips" role="radiogroup" aria-label="Category"></div>
       </div>
 
       <div class="shaper">
@@ -98,8 +98,8 @@
     <div class="about">
       <div><span class="label">001</span><h3>Describe</h3><p>Type what you see in your head: a material, an object, a feeling. Add aesthetic chips like Solarpunk, Parametric or Glossy.</p></div>
       <div><span class="label">002</span><h3>Shape</h3><p>Slide from soft, organic outlines through simple primitives to sharp angular forms. The search follows.</p></div>
-      <div><span class="label">003</span><h3>Collect</h3><p>Save references to your board and open any image at its source to check the credit and licence.</p></div>
-      <div><span class="label">004</span><h3>Sources</h3><p>Works out of the box with Openverse (openly licensed images). Add free Unsplash or Pexels keys in settings for more photography.</p></div>
+      <div><span class="label">003</span><h3>Collect</h3><p>Save references to your board. Open any image at its original post to credit the creator.</p></div>
+      <div><span class="label">004</span><h3>Sources</h3><p>A curated library of design blogs on Tumblr, plus Instagram accounts when connected, grouped into Product &amp; ID, CMF, Automotive, Interiors &amp; Architecture and Biomimicry &amp; Computational. It refreshes daily.</p></div>
     </div>
   </main>
 
@@ -112,15 +112,16 @@
     <aside class="lb__info">
       <span class="label" id="lbNum"></span>
       <h3 id="lbTitle"></h3>
+      <p class="lb__caption" id="lbCaption"></p>
       <dl>
-        <dt>Creator</dt><dd id="lbCreator"></dd>
+        <dt>Posted by</dt><dd id="lbCreator"></dd>
         <dt>Source</dt><dd id="lbSource"></dd>
-        <dt>Licence</dt><dd id="lbLicense"></dd>
+        <dt>Rights</dt><dd id="lbLicense"></dd>
       </dl>
       <div class="chips chips--sm" id="lbTags"></div>
       <div class="lb__actions">
         <button class="pill" id="lbSave">Save</button>
-        <a class="pill pill--ghost" id="lbOpen" target="_blank" rel="noopener">Open source ↗</a>
+        <a class="pill pill--ghost" id="lbOpen" target="_blank" rel="noopener">Open post ↗</a>
         <button class="pill pill--ghost" id="lbSimilar">More like this</button>
       </div>
     </aside>
@@ -130,13 +131,9 @@
   <dialog id="settings" class="drawer">
     <form method="dialog" class="drawer__inner" id="settingsForm">
       <div class="drawer__head"><span class="label">/Settings</span><button class="close" value="cancel" aria-label="Close"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.4"/></svg></button></div>
-      <h3>Image sources</h3>
-      <label class="check"><input type="checkbox" name="openverse" checked> <span><b>Openverse</b> — openly licensed images. No key needed.</span></label>
-      <label class="field"><span><b>Unsplash</b> access key <a href="https://unsplash.com/developers" target="_blank" rel="noopener">get one ↗</a></span><input name="unsplash" type="password" placeholder="Paste key to enable" spellcheck="false"></label>
-      <label class="field"><span><b>Pexels</b> API key <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">get one ↗</a></span><input name="pexels" type="password" placeholder="Paste key to enable" spellcheck="false"></label>
-      <p class="fine">Keys stay in this browser and are sent only to that service.</p>
-      <h3>Results</h3>
-      <label class="check"><input type="checkbox" name="strict"> <span><b>Strict match</b> — don't broaden the search when few results come back.</span></label>
+      <h3>Sources</h3>
+      <p class="fine">Results come from a curated library of design blogs on Tumblr (and Instagram accounts when connected). It refreshes daily. The source list lives in <code>data/sources.json</code> in the repo.</p>
+      <label class="check"><input type="checkbox" name="openWeb"> <span><b>Also search the open web</b> — add Openverse results after the library. Broader, less design-focused.</span></label>
       <div class="drawer__foot"><button class="pill" value="save">Save settings</button></div>
     </form>
   </dialog>
