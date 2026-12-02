@@ -34,7 +34,12 @@ export async function loadVectors(library) {
   V.sims = (q) => sims(V, q);
 
   // Pre-compute z-scored similarity to every anchor once.
-  V.chip = Object.fromEntries(Object.entries(anchors.chips).map(([id, v]) => [id, zscore(V.sims(Float32Array.from(v)))]));
+  // Chips are scored relative to the average of all chips, so each one measures what is specific to
+  // that look (e.g. "glossy") rather than generic "designed object / 3D render"-ness that all share.
+  const rawChips = Object.entries(anchors.chips).map(([id, v]) => [id, zscore(V.sims(Float32Array.from(v)))]);
+  const avg = new Float32Array(n);
+  for (const [, z] of rawChips) for (let i = 0; i < n; i++) avg[i] += z[i] / rawChips.length;
+  V.chip = Object.fromEntries(rawChips.map(([id, z]) => [id, zscore(z.map((x, i) => x - avg[i]))]));
   V.form = Object.fromEntries(Object.entries(anchors.form).map(([k, v]) => [k, zscore(V.sims(Float32Array.from(v)))]));
   const maxOf = (list) => {
     const out = new Float32Array(n).fill(-1);
