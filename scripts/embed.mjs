@@ -52,14 +52,41 @@ function toInt8(v) {
 const mean = (vs) => normalize(vs[0].map((_, i) => vs.reduce((a, v) => a + v[i], 0) / vs.length));
 const round = (v) => Array.from(v, (x) => Math.round(x * 1e4) / 1e4);
 
+// Hosts that rate-limit bulk downloads get a small, polite lane: few requests at a time, retries on 429.
+const SLOW = [{ test: /wikimedia\.org/, max: 3, gap: 120 }];
+const lanes = new Map();
+async function inLane(url, fn) {
+  const rule = SLOW.find((r) => r.test.test(url));
+  if (!rule) return fn();
+  let lane = lanes.get(rule);
+  if (!lane) lanes.set(rule, (lane = { active: 0, queue: [], last: 0 }));
+  while (lane.active >= rule.max) await new Promise((r) => lane.queue.push(r));
+  lane.active++;
+  const wait = lane.last + rule.gap - Date.now();
+  if (wait > 0) await sleep(wait);
+  lane.last = Date.now();
+  try { return await fn(); } finally { lane.active--; lane.queue.shift()?.(); }
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 async function loadImage(url) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await inLane(url, () => fetchImage(url)); }
+    catch (e) {
+      if (!/HTTP 429/.test(e.message) || attempt >= 3) throw e;
+      await sleep((e.retryAfter || 4) * 1000 * (attempt + 1));
+    }
+  }
+}
+
+async function fetchImage(url) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 20_000);
   try {
     const headers = { 'User-Agent': 'frmfndr-embed/1.0 (https://github.com/Blastpheem/frmfndr)' };
     if (/artic\.edu/.test(url)) headers['AIC-User-Agent'] = 'frmfndr (https://github.com/Blastpheem/frmfndr)';
     const res = await fetch(url, { signal: ctrl.signal, headers });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) { const err = new Error(`HTTP ${res.status}`); err.retryAfter = +res.headers.get('retry-after') || 0; throw err; }
     const blob = await res.blob();
     return await RawImage.fromBlob(blob);
   } finally {
@@ -93,7 +120,8 @@ async function main() {
       // ...or straight away if the item's image address has changed since.
       const imgOf = new Map(items.map((it) => [it.id, it.img]));
       prevFailed = Object.fromEntries(Object.entries(meta.failed || {}).filter(([id, v]) => {
-        const [, when, img] = String(v).split('|');
+        const [msg, when, img] = String(v).split('|');
+        if (!/HTTP (40[34]|410)/.test(msg)) return false; // temporary refusals (e.g. 429) are retried
         const at = Date.parse(when || '');
         return at && now - at < 7 * 864e5 && img === imgOf.get(id); // entries without an address are retried
       }));
@@ -135,7 +163,7 @@ async function main() {
       const chunk = todo.slice(b, b + BATCH * 4);
       const imgs = await mapLimit(chunk, CONCURRENCY, async (it) => {
         try { return await loadImage(it.img); }
-        catch (e) { try { return await loadImage(it.full); } catch { if (/HTTP 4\d\d/.test(e.message)) { failed[it.id] = `${e.message}|${new Date().toISOString()}|${it.img}`; why[`${it.id.split(':')[0]} ${e.message}`] = (why[`${it.id.split(':')[0]} ${e.message}`] || 0) + 1; example[it.id.split(':')[0]] ??= it.img; } else transient++; return null; } }
+        catch (e) { try { return await loadImage(it.full); } catch { if (/HTTP (40[34]|410)/.test(e.message)) { failed[it.id] = `${e.message}|${new Date().toISOString()}|${it.img}`; why[`${it.id.split(':')[0]} ${e.message}`] = (why[`${it.id.split(':')[0]} ${e.message}`] || 0) + 1; example[it.id.split(':')[0]] ??= it.img; } else transient++; return null; } }
       });
       const ok = chunk.map((it, i) => [it, imgs[i]]).filter(([, im]) => im);
       for (let s = 0; s < ok.length; s += BATCH) {
