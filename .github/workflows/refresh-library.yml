@@ -15,7 +15,7 @@ on:
         default: false
   push:
     branches: [main]
-    paths: [data/sources.json]
+    paths: [data/sources.json, js/vocab.js, scripts/**]
 
 permissions:
   contents: write
@@ -27,26 +27,39 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - name: Build index
         env:
           TUMBLR_API_KEY: ${{ secrets.TUMBLR_API_KEY }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
         run: node scripts/build-index.mjs ${{ inputs.full && '--full' || '' }}
+      - name: Install embedding tools
+        run: npm ci --onnxruntime-node-install-cuda=skip --no-audit --no-fund
+      - name: Cache CLIP model
+        uses: actions/cache@v4
+        with:
+          path: .model-cache
+          key: clip-vit-base-patch32-v1
+      - name: Embed images (visual search)
+        continue-on-error: true
+        env:
+          MODEL_CACHE: .model-cache
+        run: node scripts/embed.mjs
       - name: Commit library
         run: |
-          if git diff --quiet -- data/index.json; then
+          git add -N data/ 2>/dev/null || true
+          if git diff --quiet -- data/; then
             echo "No changes."
             exit 0
           fi
           git config user.name "frmfndr-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/index.json
+          git add data/index.json data/vectors.bin data/vectors.json data/anchors.json 2>/dev/null || git add data/index.json
           git commit -m "Refresh library ($(date -u +%Y-%m-%d))"
           git push

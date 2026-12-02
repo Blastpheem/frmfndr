@@ -1,0 +1,167 @@
+#!/usr/bin/env node
+// Adds visual embeddings to the FRMFNDR library.
+//
+//   node scripts/embed.mjs            (after build-index.mjs)
+//
+// Writes:
+//   data/vectors.bin   int8, one 512-d CLIP image embedding per library item (row order = vectors.json ids)
+//   data/vectors.json  { model, dim, built, ids[] }
+//   data/anchors.json  text embeddings for aesthetic chips, the form slider and the quality filter
+//
+// Incremental: rows for items already embedded are reused; only new images are processed.
+// Vectors are unit-normalised then scaled per row to the int8 range. Cosine similarity only needs
+// the direction, so the scale is not stored (the app divides by each row's norm).
+
+import { readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as HF from '@huggingface/transformers';
+import { fakeModels } from './fake-clip.mjs';
+const { RawImage, env } = HF;
+// EMBED_FAKE=1 swaps CLIP for a tiny deterministic stand-in so the pipeline can be tested offline.
+const { AutoProcessor, AutoTokenizer, CLIPVisionModelWithProjection, CLIPTextModelWithProjection } = process.env.EMBED_FAKE ? fakeModels(HF) : HF;
+import { AESTHETICS, FORM_VIS, QUALITY_VIS } from '../js/vocab.js';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const DATA = (f) => join(ROOT, 'data', f);
+export const MODEL = 'Xenova/clip-vit-base-patch32';
+const DIM = 512;
+const BATCH = 16;
+const CONCURRENCY = 12;
+const MAX_NEW = +(process.env.EMBED_MAX_NEW || 12000); // safety cap per run
+const TIME_BUDGET_MS = +(process.env.EMBED_TIME_BUDGET_MIN || 40) * 60_000;
+
+env.cacheDir = process.env.MODEL_CACHE || join(ROOT, '.model-cache');
+env.allowLocalModels = false;
+
+const t0 = Date.now();
+const log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s]`, ...a);
+
+function normalize(v) {
+  let n = 0;
+  for (let i = 0; i < v.length; i++) n += v[i] * v[i];
+  n = Math.sqrt(n) || 1;
+  return Float32Array.from(v, (x) => x / n);
+}
+function toInt8(v) {
+  let m = 0;
+  for (const x of v) m = Math.max(m, Math.abs(x));
+  const s = m ? 127 / m : 0;
+  return Int8Array.from(v, (x) => Math.round(x * s));
+}
+const mean = (vs) => normalize(vs[0].map((_, i) => vs.reduce((a, v) => a + v[i], 0) / vs.length));
+const round = (v) => Array.from(v, (x) => Math.round(x * 1e4) / 1e4);
+
+async function loadImage(url) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20_000);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'frmfndr-embed/1.0' } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    return await RawImage.fromBlob(blob);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let i = 0;
+  await Promise.all(Array.from({ length: limit }, async () => {
+    while (i < items.length) { const k = i++; out[k] = await fn(items[k], k); }
+  }));
+  return out;
+}
+
+async function main() {
+  const index = JSON.parse(await readFile(DATA('index.json'), 'utf8'));
+  const items = index.items || [];
+
+  // Existing vectors
+  let prevIds = [], prevBuf = new Int8Array(0), prevFailed = {};
+  try {
+    const meta = JSON.parse(await readFile(DATA('vectors.json'), 'utf8'));
+    if (meta.model === MODEL && meta.dim === DIM) {
+      prevIds = meta.ids;
+      const raw = await readFile(DATA('vectors.bin'));
+      prevBuf = new Int8Array(raw.buffer, raw.byteOffset, raw.byteLength).slice();
+      prevFailed = meta.failed || {};
+    }
+  } catch { /* first run */ }
+  const prevRow = new Map(prevIds.map((id, r) => [id, r]));
+
+  // Text anchors (cheap, always recomputed)
+  log('Loading text model…');
+  const tokenizer = await AutoTokenizer.from_pretrained(MODEL);
+  const textModel = await CLIPTextModelWithProjection.from_pretrained(MODEL, { dtype: 'q8' });
+  async function embedTexts(texts) {
+    const t = tokenizer(texts, { padding: true, truncation: true });
+    const { text_embeds } = await textModel(t);
+    return texts.map((_, i) => normalize(text_embeds.data.slice(i * DIM, (i + 1) * DIM)));
+  }
+  const anchors = { model: MODEL, dtype: 'q8', template: 'a photo of {q}', chips: {}, form: {}, good: [], junk: [] };
+  for (const a of AESTHETICS) anchors.chips[a.id] = round(mean(await embedTexts(a.vis)));
+  for (const [k, prompts] of Object.entries(FORM_VIS)) anchors.form[k] = round(mean(await embedTexts(prompts)));
+  anchors.good = (await embedTexts(QUALITY_VIS.good)).map(round);
+  anchors.junk = (await embedTexts(QUALITY_VIS.junk)).map(round);
+  await writeFile(DATA('anchors.json'), JSON.stringify(anchors));
+  log(`Anchors: ${AESTHETICS.length} chips, 3 form, ${anchors.good.length} good, ${anchors.junk.length} junk.`);
+
+  // Image vectors
+  const todo = items.filter((it) => !prevRow.has(it.id) && !prevFailed[it.id]).slice(0, MAX_NEW);
+  log(`${items.length} items, ${items.length - todo.length} already embedded, ${todo.length} to embed.`);
+  const fresh = new Map();
+  const failed = { ...prevFailed };
+  let transient = 0;
+
+  if (todo.length) {
+    log('Loading vision model…');
+    const processor = await AutoProcessor.from_pretrained(MODEL);
+    const vision = await CLIPVisionModelWithProjection.from_pretrained(MODEL, { dtype: 'fp32' });
+    for (let b = 0; b < todo.length; b += BATCH * 4) {
+      if (Date.now() - t0 > TIME_BUDGET_MS) { log('Time budget reached — the rest will be embedded next run.'); break; }
+      const chunk = todo.slice(b, b + BATCH * 4);
+      const imgs = await mapLimit(chunk, CONCURRENCY, async (it) => {
+        try { return await loadImage(it.img); }
+        catch (e) { try { return await loadImage(it.full); } catch { if (/HTTP 4\d\d/.test(e.message)) failed[it.id] = e.message; else transient++; return null; } }
+      });
+      const ok = chunk.map((it, i) => [it, imgs[i]]).filter(([, im]) => im);
+      for (let s = 0; s < ok.length; s += BATCH) {
+        const part = ok.slice(s, s + BATCH);
+        try {
+          const inputs = await processor(part.map(([, im]) => im));
+          const { image_embeds } = await vision(inputs);
+          part.forEach(([it], i) => fresh.set(it.id, toInt8(normalize(image_embeds.data.slice(i * DIM, (i + 1) * DIM)))));
+        } catch (e) {
+          // Fall back to one at a time so a single bad image doesn't sink the batch
+          for (const [it, im] of part) {
+            try {
+              const { image_embeds } = await vision(await processor(im));
+              fresh.set(it.id, toInt8(normalize(image_embeds.data.slice(0, DIM))));
+            } catch (e2) { failed[it.id] = String(e2.message || e2).slice(0, 60); }
+          }
+        }
+      }
+      log(`  ${Math.min(b + chunk.length, todo.length)}/${todo.length} processed (${fresh.size} ok, ${Object.keys(failed).length - Object.keys(prevFailed).length} gone, ${transient} retry later)`);
+    }
+  }
+
+  // Assemble in library order; drop rows for items no longer in the library
+  const live = new Set(items.map((it) => it.id));
+  const ids = [];
+  const rows = [];
+  for (const it of items) {
+    const r = prevRow.get(it.id);
+    if (r !== undefined) { ids.push(it.id); rows.push(prevBuf.subarray(r * DIM, (r + 1) * DIM)); }
+    else if (fresh.has(it.id)) { ids.push(it.id); rows.push(fresh.get(it.id)); }
+  }
+  for (const id of Object.keys(failed)) if (!live.has(id)) delete failed[id];
+  const buf = new Int8Array(ids.length * DIM);
+  rows.forEach((r, i) => buf.set(r, i * DIM));
+  await writeFile(DATA('vectors.bin'), Buffer.from(buf.buffer));
+  await writeFile(DATA('vectors.json'), JSON.stringify({ model: MODEL, dim: DIM, built: new Date().toISOString(), count: ids.length, ids, failed }));
+  log(`Done: ${ids.length}/${items.length} items have vectors (${fresh.size} new, ${Object.keys(failed).length} images could not be loaded).`);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

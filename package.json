@@ -1,0 +1,13 @@
+{
+  "name": "frmfndr",
+  "private": true,
+  "type": "module",
+  "description": "Build tools for the FRMFNDR library (the app itself needs no build).",
+  "scripts": {
+    "index": "node scripts/build-index.mjs",
+    "embed": "node scripts/embed.mjs"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "3.8.1"
+  }
+}
