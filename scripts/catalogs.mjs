@@ -146,3 +146,83 @@ export const cooperhewitt = {
 };
 
 export const CATALOGS = { aic, vam, cooperhewitt };
+
+/* ------------------------------------------------------------------ The Met */
+// No key. Search returns object IDs; each object is fetched separately (80 requests/second allowed).
+// Only public-domain objects carry images, so this leans historic.
+const MET_DEPTS = /american wing|european sculpture and decorative arts|modern and contemporary|asian art|islamic art|arts of africa|the cloisters/i;
+
+export const met = {
+  id: 'met',
+  name: 'The Met',
+  version: 1,
+  async search(term, group, cap) {
+    const s = await getJSON(`https://collectionapi.metmuseum.org/public/collection/v1/search?hasImages=true&q=${encodeURIComponent(term)}`);
+    const ids = (s.objectIDs || []).slice(0, cap * 3);
+    const out = [];
+    for (let k = 0; k < ids.length && out.length < cap; k += 8) {
+      const batch = await Promise.all(ids.slice(k, k + 8).map((id) => getJSON(`https://collectionapi.metmuseum.org/public/collection/v1/objects/${id}`).catch(() => null)));
+      await sleep(150);
+      for (const o of batch) {
+        if (!o?.primaryImageSmall || !MET_DEPTS.test(o.department || '')) continue;
+        if (FLAT.test(`${o.objectName} ${o.classification} ${o.title}`)) continue;
+        const maker = o.artistDisplayName || '';
+        out.push({
+          id: 'met:' + o.objectID, s: 'met', b: this.name, g: group, via: 'catalog:met',
+          img: o.primaryImageSmall, full: o.primaryImage || o.primaryImageSmall, w: 0, h: 0,
+          t: clip([o.title || o.objectName, maker && `— ${maker}`, o.objectDate && `(${o.objectDate})`].filter(Boolean).join(' '), 120),
+          x: clip([o.objectName, o.medium, o.culture].filter(Boolean).join(', '), 260),
+          tags: uniq([o.objectName, o.classification, ...(o.tags || []).map((t) => t.term), term]),
+          u: o.objectURL, d: 0, n: 0, m: maker,
+          lic: o.isPublicDomain ? 'Public domain (CC0) — The Met' : '© rights holder — The Met',
+        });
+        if (out.length >= cap) break;
+      }
+    }
+    return out;
+  },
+};
+
+/* -------------------------------------------------------- Wikimedia Commons */
+// No key. Searches file pages; the group's context word keeps results on design.
+const COMMONS_CONTEXT = { product: 'design', cmf: 'material', auto: 'car', interiors: 'interior', computational: 'architecture' };
+const stripHtml = (h = '') => String(h).replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#0?39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
+
+export const commons = {
+  id: 'commons',
+  name: 'Wikimedia Commons',
+  version: 1,
+  async search(term, group, cap) {
+    const ctx = COMMONS_CONTEXT[group] || 'design';
+    const q = term.toLowerCase().includes(ctx) ? term : `${term} ${ctx}`;
+    const u = new URL('https://commons.wikimedia.org/w/api.php');
+    Object.entries({
+      action: 'query', format: 'json', generator: 'search', gsrnamespace: '6', gsrsearch: `${q} filetype:bitmap`,
+      gsrlimit: String(Math.min(50, cap * 2)), prop: 'imageinfo', iiprop: 'url|size|extmetadata', iiurlwidth: '600',
+      iiextmetadatafilter: 'Artist|LicenseShortName|ImageDescription|Categories',
+    }).forEach(([k, v]) => u.searchParams.set(k, v));
+    const d = await getJSON(u.toString(), { headers: { 'Api-User-Agent': UA } });
+    await sleep(300);
+    const out = [];
+    for (const p of Object.values(d.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0))) {
+      const ii = p.imageinfo?.[0];
+      if (!ii?.thumburl || (ii.width && ii.width < 400)) continue;
+      const title = p.title.replace(/^File:/, '').replace(/\.[a-z0-9]+$/i, '').replace(/[_]+/g, ' ');
+      if (FLAT.test(title) || /\b(map|logo|icon|diagram|chart|coat of arms|flag|seal|screenshot)\b/i.test(title)) continue;
+      const md = ii.extmetadata || {};
+      const maker = clip(stripHtml(md.Artist?.value), 80);
+      out.push({
+        id: 'commons:' + p.pageid, s: 'commons', b: this.name, g: group, via: 'catalog:commons',
+        img: ii.thumburl, full: ii.thumburl, w: ii.thumbwidth || 0, h: ii.thumbheight || 0,
+        t: clip(title, 120), x: clip(stripHtml(md.ImageDescription?.value), 260),
+        tags: uniq([...stripHtml(md.Categories?.value).split('|').slice(0, 8), term]),
+        u: ii.descriptionurl, d: 0, n: 0, m: maker,
+        lic: md.LicenseShortName?.value ? `${md.LicenseShortName.value} — Wikimedia Commons` : 'See Wikimedia Commons',
+      });
+      if (out.length >= cap) break;
+    }
+    return out;
+  },
+};
+
+Object.assign(CATALOGS, { met, commons });

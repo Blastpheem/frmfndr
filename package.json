@@ -8,6 +8,7 @@
     "embed": "node scripts/embed.mjs"
   },
   "dependencies": {
-    "@huggingface/transformers": "3.8.1"
+    "@huggingface/transformers": "3.8.1",
+    "ml-matrix": "^6.15.1"
   }
 }

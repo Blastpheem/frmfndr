@@ -1,2 +1,5 @@
 node_modules/
 .model-cache/
+.tmp/
+state/
+_site/

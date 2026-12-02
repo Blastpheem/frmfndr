@@ -9,7 +9,7 @@ const write = (k, v) => {
 };
 
 export const settings = {
-  get: () => ({ openWeb: false, ...read('settings', {}) }),
+  get: () => ({ openWeb: false, live: true, ...read('settings', {}) }),
   set: (s) => write('settings', s),
 };
 

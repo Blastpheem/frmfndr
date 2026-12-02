@@ -218,6 +218,7 @@ input[type=range]:focus-visible { outline: 0; }
 .card__meta { display: flex; gap: 10px; padding: 8px 2px 0; font-size: 12px; color: var(--ink-2); align-items: baseline; min-width: 0; }
 .card__meta .num { font: 400 10px/1 var(--mono); color: var(--muted); flex: none; }
 .card__meta .ttl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card--live .card__meta .num::after { content: ' · live'; color: var(--accent); }
 .card.skeleton .card__img { animation: pulse 1.4s ease-in-out infinite; }
 @keyframes pulse { 50% { background: var(--surface-2); } }
 .sentinel { height: 1px; }

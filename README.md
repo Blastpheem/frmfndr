@@ -7,22 +7,26 @@ Live: https://blastpheem.github.io/frmfndr/
 ## How it works
 
 ```
-data/sources.json  ──►  GitHub Action (daily)  ──►  data/index.json  ──►  app searches it in the browser
- curated blogs,          scripts/build-index.mjs      the library
- tags, IG accounts       Tumblr API (+ Instagram)
+data/sources.json ──► "Build and deploy" workflow (daily + on every push) ──► GitHub Pages
+ blogs, tags,          1. restore the library from the live site (data/build/)
+ museums, Commons,     2. pull new posts, museum objects, feed items   (scripts/build-index.mjs)
+ feeds, IG             3. fingerprint new images with CLIP            (scripts/embed.mjs)
+                       4. build the compact map + detail chunks       (scripts/build-map.mjs)
+                       5. publish app + data together
 ```
 
-- **Museum catalogs:** Cooper Hewitt (Smithsonian Design Museum), the V&A and the Art Institute of Chicago are searched once a month with each category's `catalogTerms` (e.g. chair, lamp, radio). Only three-dimensional objects are kept, and each result shows its museum licence.
-- **Curated, predictable:** results come only from the sources you list in `data/sources.json`. You get no random web images.
-- **Fast:** the whole library loads once and is searched locally. Searching never calls an API, and no keys are exposed in the browser.
-- **Visual ranking (default):** the daily job runs every image through CLIP (an image-and-text model) and stores a visual fingerprint per image. Searches rank by how images *look*: your typed description, the aesthetic chips and the form slider are each compared with every image, and memes, screenshots and selfies are pushed down. *More like this* finds visually similar images. Free-text queries load CLIP's text half in the browser (~65 MB, once, cached).
-- **Keyword ranking:** the *Keyword* switch above the results ranks by tags and captions instead, which is useful for comparing the two.
-- **Optional open web:** Settings → *Also search the open web* adds Openverse results after the library.
+- **Curated, predictable:** results come from the sources in `data/sources.json`: Tumblr blogs and tags, design publication feeds (Dezeen, designboom, Yanko Design, Design Milk, Core77, Leibal, MaterialDistrict, Car Body Design, Parametric Architecture), and the collections of Cooper Hewitt, the V&A, the Art Institute of Chicago, The Met and Wikimedia Commons. None needs a key except Tumblr.
+- **The map:** the browser downloads one compact summary of the whole library once (compressed visual fingerprints, exact chip/slider scores, a word index), cached until the library changes. Every search ranks all items in one pass, however many subjects it mixes.
+- **Exact re-check:** the top 150 matches are re-scored with full-precision fingerprints, so the compression doesn't change what you see first.
+- **Details per page:** titles, image links and credits load for the results you're about to see, from small chunk files grouped by visual similarity.
+- **Live long tail:** when you type a search, Wikimedia Commons, The Met and the Art Institute of Chicago are also asked live, and their results are added *below* the library results. Nothing already on screen is ever reshuffled.
+- **No data in git:** the library is published with the site and restored from it on the next run, so the repo stays small.
+- **Visual ranking (default)** compares your description, the aesthetic chips and the form slider with every image; **Keyword** ranks by tags and captions. Memes, screenshots and selfies are pushed down.
 
 ## One-time setup
 
 ### 1. Turn on GitHub Pages
-Repo **Settings → Pages → Build and deployment → Deploy from a branch → `main` / `(root)` → Save.**
+Repo **Settings → Pages → Build and deployment → Source: GitHub Actions.**
 
 ### 2. Get a Tumblr API key (free, about 2 minutes)
 1. Sign in to Tumblr and open https://www.tumblr.com/oauth/apps → **Register application**.
@@ -35,7 +39,7 @@ Repo **Settings → Secrets and variables → Actions → New repository secret*
 - Value: the consumer key
 
 ### 4. Build the library
-Repo **Actions → Refresh library → Run workflow**. The first run takes a few minutes. After that it runs daily and only fetches new posts.
+Repo **Actions → Build and deploy → Run workflow**. The first run takes a while (every image is fingerprinted). After that it runs daily, fetches only new items, and keeps going deeper into each blog's archive within Tumblr's limits.
 
 ### Optional: Instagram
 Meta has no public feed API. The official route is the **Business Discovery API**, which lets *your* Instagram professional account read other professional accounts' recent posts. You need:
@@ -68,22 +72,21 @@ npm ci --onnxruntime-node-install-cuda=skip && node scripts/embed.mjs   # add vi
 ## Structure
 
 ```
-index.html                       app shell
-css/style.css                    theme: white, hairline outlines, cool greys, cobalt accent
-js/app.js                        UI, search flow, lightbox, saved board, install prompt
-js/library.js                    loads data/index.json and ranks results
-js/vocab.js                      aesthetic chips + form-slider vocabulary
-js/sources.js                    optional Openverse (open web) search
-js/shape.js · js/masonry.js      slider outline morph · masonry layout
-js/store.js                      localStorage helpers
-data/sources.json                curated sources (edit me)
-data/index.json                  the library (generated)
-data/vectors.bin · vectors.json  CLIP image fingerprints (generated)
-data/anchors.json                CLIP text fingerprints for chips, slider, quality filter (generated)
-scripts/embed.mjs                fingerprint builder (runs after build-index)
-js/visual.js                     visual ranking + in-browser CLIP text model
-scripts/build-index.mjs          library builder
-.github/workflows/refresh-library.yml   daily refresh
+index.html · css/style.css           app shell and theme
+js/app.js                            UI, search flow, lightbox, saved board, install prompt
+js/map.js                            loads the library map, ranks, re-checks, fetches details per page
+js/live.js                           live long-tail search (Commons, The Met, Art Institute, optional Openverse)
+js/visual.js                         in-browser CLIP text model
+js/vocab.js · js/library.js          chip/slider vocabulary, word normalising
+js/organic.js · js/masonry.js        organic result order, masonry layout
+js/shape.js · js/store.js            slider outline, local storage
+data/sources.json                    curated sources (edit me)
+scripts/build-index.mjs              collects posts, objects and feed items
+scripts/catalogs.mjs · feeds.mjs     museum/Commons connectors, feed reader
+scripts/embed.mjs                    CLIP fingerprints for new images
+scripts/build-map.mjs                compact map + detail chunks for the app
+scripts/restore-state.mjs            restores the library from the live site before a build
+.github/workflows/build-deploy.yml   daily refresh + publish
 sw.js · manifest.webmanifest · icons/   installable app (PWA)
 ```
 

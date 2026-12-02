@@ -14,10 +14,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { CATALOGS } from './catalogs.mjs';
+import { readFeed } from './feeds.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCES = join(ROOT, 'data/sources.json');
-const INDEX = join(ROOT, 'data/index.json');
+// Library state lives outside the repo (FRMFNDR_STATE, default data/); sources.json stays in the repo.
+const STATE = process.env.FRMFNDR_STATE ? join(process.cwd(), process.env.FRMFNDR_STATE) : join(ROOT, 'data');
+const INDEX = join(STATE, 'index.json');
 
 const TUMBLR_KEY = process.env.TUMBLR_API_KEY || '';
 const TUMBLR_API = process.env.TUMBLR_API_BASE || 'https://api.tumblr.com/v2';
@@ -29,6 +32,7 @@ const FULL = process.argv.includes('--full'); // ignore existing index and re-cr
 const NSFW = /\b(nsfw|18\+|porn|nude|nudity|lewd|sexy|onlyfans|hentai)\b/i;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let calls = 0;
+const TUMBLR_BUDGET = +(process.env.TUMBLR_BUDGET || 850); // stay under Tumblr's 1,000 calls/hour
 
 async function getJSON(url, tries = 3) {
   for (let i = 0; i < tries; i++) {
@@ -128,11 +132,14 @@ function tumblrItem(p, group, via) {
   };
 }
 
-async function crawlBlog(blog, group, depth, known) {
+// New posts first; then, if the blog has fewer than `depth` posts in the library, keep going
+// deeper into its archive (backfill) — a little more each day, within the call budget.
+async function crawlBlog(blog, group, depth, known, have = 0) {
   const items = [];
   let offset = 0;
   let total = Infinity;
-  while (offset < Math.min(Math.ceil(depth * 1.25), total)) {
+  let backfilled = false;
+  while (offset < Math.min(Math.ceil(depth * 1.25), total) && calls < TUMBLR_BUDGET) {
     const url = `${TUMBLR_API}/blog/${encodeURIComponent(blog)}.tumblr.com/posts?api_key=${TUMBLR_KEY}&limit=20&offset=${offset}&reblog_info=false`;
     const data = await getJSON(url);
     const posts = data.response?.posts || [];
@@ -145,7 +152,12 @@ async function crawlBlog(blog, group, depth, known) {
       if (it) items.push(it);
     }
     offset += posts.length;
-    if (hitKnown || items.length >= depth) break;
+    if (items.length + have >= depth) break;
+    if (hitKnown) {
+      if (backfilled || have >= depth) break;
+      backfilled = true;
+      offset = Math.max(offset, have); // skip what we already have
+    }
     await sleep(250);
   }
   return items;
@@ -218,7 +230,8 @@ async function main() {
   const catCfg = cfg.catalogs || {};
   const catState = { ...(prev.catalogs || {}) };
   // Re-search a catalog when its terms or its connector change
-  const hashFor = (id) => createHash('sha1').update(JSON.stringify([CATALOGS[id].version || 1, catCfg.perTerm, cfg.groups.map((g) => [g.id, g.catalogTerms || []])])).digest('hex').slice(0, 12);
+  const perTermFor = (id) => catCfg[id]?.perTerm || catCfg.perTerm || 40;
+  const hashFor = (id) => createHash('sha1').update(JSON.stringify([CATALOGS[id].version || 1, perTermFor(id), cfg.groups.map((g) => [g.id, g.catalogTerms || []])])).digest('hex').slice(0, 12);
   const enabledCats = Object.keys(CATALOGS).filter((id) => catCfg[id]?.enabled);
   const recrawl = enabledCats.filter((id) => {
     const st = catState[id];
@@ -237,12 +250,14 @@ async function main() {
     for (const g of cfg.groups) {
       for (const blog of g.tumblr || []) {
         try {
-          const got = await crawlBlog(blog, g.id, cfg.depth || 400, known);
+          const have = keep.filter((it) => it.b === blog && it.via === 'blog').length;
+          const got = await crawlBlog(blog, g.id, cfg.depth || 400, known, have);
           fresh.push(...got);
           report.push(`tumblr  ${blog.padEnd(28)} +${got.length}`);
         } catch (e) { report.push(`tumblr  ${blog.padEnd(28)} ERROR ${e.message}`); }
       }
       for (const tag of g.tags || []) {
+        if (calls >= TUMBLR_BUDGET) break;
         try {
           const got = await crawlTag(tag, g.id, cfg.tagDepth || 120, known);
           fresh.push(...got);
@@ -273,7 +288,7 @@ async function main() {
     for (const g of cfg.groups) {
       for (const term of g.catalogTerms || []) {
         try {
-          const got = await cat.search(term, g.id, catCfg.perTerm || 40);
+          const got = await cat.search(term, g.id, perTermFor(id));
           fresh.push(...got);
           n += got.length;
         } catch (e) {
@@ -287,22 +302,35 @@ async function main() {
   }
   for (const id of Object.keys(catState)) if (!enabledCats.includes(id)) delete catState[id];
 
+  // Design publication feeds
+  const feedSlugs = new Set();
+  for (const g of cfg.groups) {
+    for (const f of g.feeds || []) {
+      feedSlugs.add('feed:' + f.id);
+      try {
+        const got = (await readFeed(f, g.id)).filter((it) => !known.has(it.id));
+        fresh.push(...got);
+        report.push(`feed    ${f.id.padEnd(28)} +${got.length}`);
+      } catch (e) { report.push(`feed    ${f.id.padEnd(28)} ERROR ${e.message}`); }
+    }
+  }
+
   // Merge, dedupe by id and by image, cap per source.
   const byId = new Map();
   for (const it of [...fresh, ...keep]) if (!byId.has(it.id)) byId.set(it.id, it);
   const seenImg = new Set();
   const perSource = new Map();
-  const capFor = (it) => (it.via?.startsWith('catalog:') ? Infinity : it.via?.startsWith('tag:') ? cfg.tagDepth || 120 : cfg.depth || 400);
+  const capFor = (it) => (it.via?.startsWith('catalog:') ? Infinity : it.via?.startsWith('feed:') ? cfg.feedDepth || 800 : it.via?.startsWith('tag:') ? cfg.tagDepth || 120 : cfg.depth || 400);
   const allowedBlogs = new Set(cfg.groups.flatMap((g) => [...(g.tumblr || []), ...(g.instagram || [])]));
   const allowedTags = new Set(cfg.groups.flatMap((g) => (g.tags || []).map((t) => 'tag:' + t)));
   const items = [...byId.values()]
-    .filter((it) => (it.via?.startsWith('catalog:') ? enabledCats.includes(it.s) : it.via?.startsWith('tag:') ? allowedTags.has(it.via) : allowedBlogs.has(it.b)))
+    .filter((it) => (it.via?.startsWith('feed:') ? feedSlugs.has(it.via) : it.via?.startsWith('catalog:') ? enabledCats.includes(it.s) : it.via?.startsWith('tag:') ? allowedTags.has(it.via) : allowedBlogs.has(it.b)))
     .sort((a, b) => b.d - a.d)
     .filter((it) => {
       const imgKey = it.img.replace(/\/s\d+x\d+\//, '/');
       if (seenImg.has(imgKey)) return false;
       seenImg.add(imgKey);
-      const key = it.via?.startsWith('tag:') ? it.via : it.b;
+      const key = it.via?.startsWith('tag:') || it.via?.startsWith('feed:') ? it.via : it.b;
       const n = (perSource.get(key) || 0) + 1;
       perSource.set(key, n);
       return n <= capFor(it);

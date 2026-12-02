@@ -1,8 +1,9 @@
 import { morphPath } from './shape.js';
 import { AESTHETICS, DEFAULT_GROUPS, formZone } from './vocab.js';
-import { openverse } from './sources.js';
-import { loadLibrary, search, searchVisual, similar, tokens } from './library.js';
-import { loadVectors, loadTextModel, textScores } from './visual.js';
+import { tokens } from './library.js';
+import { loadTextModel } from './visual.js';
+import { loadMap, rank, lookAlike, getDetails, indexOfId, hasVec, textQuery, cachedTextQuery } from './map.js';
+import { liveSearch } from './live.js';
 import { settings, saved, lastState } from './store.js';
 import { Masonry } from './masonry.js';
 import { organic } from './organic.js';
@@ -17,9 +18,8 @@ const state = {
   form: null, // null = any form (slider off)
   like: null,
 };
-let library = null;
-let libraryError = '';
-let visualError = '';
+let M = null; // the library map
+let mapError = '';
 let textModelFailed = false;
 const PAGE = 40;
 
@@ -42,17 +42,12 @@ function init() {
   bindRanking();
   updateSavedCount();
   registerSW();
-  loadLibrary()
-    .then((l) => { library = l; })
-    .catch((e) => { libraryError = e.message; })
-    .finally(() => {
-      renderGroups();
-      runSearch();
-      if (!library?.items.length) return;
-      loadVectors(library)
-        .then(() => { renderRanking(); if (!session || session.shown <= PAGE) runSearch(); })
-        .catch((e) => { visualError = e.message; renderRanking(); });
-    });
+  setStatus('Loading the library…');
+  showSkeletons(12);
+  loadMap()
+    .then((m) => { M = m; })
+    .catch((e) => { mapError = e.message; console.warn(e); })
+    .finally(() => { renderGroups(); renderRanking(); runSearch(); });
 }
 
 function restoreState() {
@@ -101,7 +96,7 @@ function renderChips() {
 }
 
 function renderGroups() {
-  const groups = [{ id: 'all', label: 'All' }, ...(library?.groups?.length ? library.groups : DEFAULT_GROUPS)];
+  const groups = [{ id: 'all', label: 'All' }, ...(M?.meta.groups?.length ? M.meta.groups : DEFAULT_GROUPS)];
   if (!groups.some((g) => g.id === state.group)) state.group = 'all';
   const cx = $('#contextChips');
   cx.replaceChildren(...groups.map((c) => {
@@ -136,93 +131,114 @@ function debouncedSearch(ms = 350) {
   debounceT = setTimeout(() => { state.text = $('#q').value; runSearch(); }, ms);
 }
 
-function runSearch() {
+async function runSearch() {
   persistState();
   session?.ctrl.abort();
   const ctrl = new AbortController();
   const s = settings.get();
-  const me = (session = { ctrl, seen: new Set(), count: 0, cards: [], shown: 0, loading: false, ow: null });
+  const me = (session = { ctrl, seen: new Set(), count: 0, order: [], tail: [], shown: 0, loading: false });
   gridM.clear();
+  if (!M) {
+    setStatus(mapError ? `The library couldn't load (${esc(mapError)}). Check your connection and reload.` : 'Loading the library…');
+    return;
+  }
+  showSkeletons(8);
 
-  const groupLabel = (library?.groups || DEFAULT_GROUPS).find((g) => g.id === state.group)?.label;
+  const groupLabel = (M.meta.groups || DEFAULT_GROUPS).find((g) => g.id === state.group)?.label;
   const chipLabels = AESTHETICS.filter((a) => state.aesthetics.includes(a.id)).map((a) => a.label);
   const where = state.group !== 'all' ? ` in <em>${esc(groupLabel || state.group)}</em>` : '';
   const chipsTxt = chipLabels.length ? ` <span class="note">· ${esc(chipLabels.join(' + '))}</span>` : '';
   const formTxt = state.form === null ? '' : ` <span class="note">· leaning ${esc(formZone(state.form).name)}</span>`;
-
+  const sourcesTxt = ` <span class="note">· ${M.meta.sources.length} sources, ${M.N.toLocaleString()} forms, updated ${esc(timeAgo(M.meta.built))}</span>`;
+  const sourceOf = (i) => M.src[i];
   let lead = '';
-  if (library && library.items.length && state.like) {
-    const { results, source, ranking } = similar(library, state.like, state.group);
-    me.cards = organic(results).map(toCard);
-    const title = source ? (source.t || source.b) : 'that image';
-    lead = `${me.cards.length.toLocaleString()} forms that ${ranking === 'visual' ? 'look like' : 'share tags with'} <em>${esc(clip(title, 60))}</em>${where} <button type="button" class="linkbtn" data-clear-like>Clear</button>`;
-  } else if (library && library.items.length) {
-    const visual = useVisual();
-    const hasText = tokens(state.text).length > 0;
-    let zText = null, pending = false;
-    if (visual && hasText && !textModelFailed) {
-      zText = library.visual.textCache.get(state.text.trim().toLowerCase()) || null;
-      pending = !zText;
-    }
-    const { results, words, ranking } = visual ? searchVisual(library, state, zText) : search(library, state);
-    me.cards = organic(results).map(toCard);
-    const n = me.cards.length;
-    const what = words.length ? ` for <em>${esc(state.text.trim())}</em>` : '';
-    lead = n
-      ? `${n.toLocaleString()} forms${what}${where}${chipsTxt}${formTxt}`
-      : `No library matches${what}${where}${chipsTxt}. Try fewer words, another category${s.openWeb ? '' : ', or turn on open-web search in settings'}.`;
-    lead += ` <span class="note">· ${ranking === 'visual' ? (zText || !hasText ? 'ranked visually' : 'chips and shape ranked visually, words by keyword') : 'ranked by keywords'}</span>`;
-    if (pending) {
-      lead += ' <span class="note" id="modelNote">· loading visual search…</span>';
-      textScores(library.visual, state.text, (pct) => {
-        const el = document.getElementById('modelNote');
-        if (el && session === me) el.textContent = pct < 100 ? `· loading visual search model ${pct}% (first time only)` : '· ranking visually…';
-      }).then(() => { if (session === me) runSearch(); })
-        .catch((e) => {
+
+  try {
+    const likeIdx = state.like ? indexOfId(M, state.like) : -1;
+    const order = likeIdx >= 0 ? await lookAlike(M, likeIdx, state.group) : null;
+    if (session !== me) return;
+    if (order) {
+      me.order = organic(Array.from(order), { sourceOf });
+      const [seed] = await getDetails(M, [likeIdx]);
+      lead = `${me.order.length.toLocaleString()} forms that look like <em>${esc(clip(seed?.t || 'that image', 60))}</em>${where} <button type="button" class="linkbtn" data-clear-like>Clear</button>`;
+    } else {
+      state.like = null;
+      const visual = useVisual();
+      const hasText = tokens(state.text).length > 0;
+      let Q = null, pending = false;
+      if (visual && hasText && !textModelFailed) { Q = cachedTextQuery(M, state.text); pending = !Q; }
+      const r = await rank(M, state, { visual, Q });
+      if (session !== me) return;
+      me.order = organic(Array.from(r.order), { sourceOf });
+      const n = me.order.length;
+      const what = r.words.length ? ` for <em>${esc(state.text.trim())}</em>` : '';
+      lead = n ? `${n.toLocaleString()} forms${what}${where}${chipsTxt}${formTxt}` : `No library matches${what}${where}${chipsTxt}. Try fewer words or another category.`;
+      lead += ` <span class="note">· ${visual ? (Q || !hasText ? 'ranked visually' : 'words matched by keyword until visual search is ready') : 'ranked by keywords'}</span>`;
+      if (pending) {
+        lead += ' <span class="note" id="modelNote">· loading visual search…</span>';
+        textQuery(M, state.text, (pct) => {
+          const el = document.getElementById('modelNote');
+          if (el && session === me) el.textContent = pct < 100 ? `· loading visual search model ${pct}% (first time only)` : '· visual search ready';
+        }).then(() => {
+          // Never reorder what's on screen: offer the visual ranking instead.
+          const el = document.getElementById('modelNote');
+          if (el && session === me) el.innerHTML = '· visual ranking ready — <button type="button" class="linkbtn" data-rerank>update results</button>';
+        }).catch((e) => {
           textModelFailed = true;
           console.warn('Visual text model failed', e);
           const el = document.getElementById('modelNote');
           if (el && session === me) el.textContent = '· visual text search unavailable, using keywords';
         });
+      }
     }
-    lead += ` <span class="note">· ${library.sources} curated sources, updated ${esc(timeAgo(library.built))}</span>`;
-  } else if (libraryError || (library && !library.items.length)) {
-    lead = libraryError
-      ? `The curated library couldn't load (${esc(libraryError)}).`
-      : 'The curated library is empty — it fills after the first refresh. See the README for the one-time setup.';
+  } catch (e) {
+    if (session !== me) return;
+    console.warn(e);
+    lead = `Search hit a problem (${esc(e.message)}). Try again.`;
   }
-
-  if (s.openWeb) {
-    const q = [state.text.trim(), ...AESTHETICS.filter((a) => state.aesthetics.includes(a.id)).map((a) => a.q)].filter(Boolean).join(' ').trim();
-    if (q) me.ow = { q, page: 0, hasMore: true };
-    if (q && !me.cards.length) lead += ' <span class="note">· showing open-web results</span>';
-  }
-  setStatus(lead || 'Describe a form or pick an aesthetic.');
+  lead += sourcesTxt;
+  setStatus(lead);
+  gridM.clear();
+  startLive(me, s);
   loadMore();
+}
+
+// Live long-tail: results from outside the library are only ever added below.
+function startLive(me, s) {
+  const q = state.like ? '' : state.text.trim();
+  if (!q || s.live === false) return;
+  liveSearch(q, { signal: me.ctrl.signal, openWeb: !!s.openWeb, known: (id) => indexOfId(M, id) >= 0 })
+    .then((cards) => {
+      if (session !== me || !cards.length) return;
+      me.tail.push(...cards);
+      const note = document.createElement('span');
+      note.className = 'note';
+      note.textContent = ` · +${cards.length} live results from ${[...new Set(cards.map((c) => c.liveSource))].join(', ')} below the library results`;
+      $('#status').append(note);
+      maybeLoadMore();
+    })
+    .catch((e) => { if (e.name !== 'AbortError') console.warn('live search', e); });
 }
 
 async function loadMore() {
   const me = session;
   if (!me || me.loading) return;
-  if (me.shown < me.cards.length) {
-    const next = me.cards.slice(me.shown, me.shown + PAGE);
-    me.shown += next.length;
-    appendItems($('#grid'), next);
-    maybeLoadMore();
-    return;
-  }
-  if (!me.ow || !me.ow.hasMore) return;
+  const total = me.order.length + me.tail.length;
+  if (me.shown >= total) return;
   me.loading = true;
   try {
-    me.ow.page += 1;
-    const r = await openverse.search(me.ow.q, me.ow.page, me.ctrl.signal);
-    me.ow.hasMore = r.hasMore && r.items.length > 0;
+    const slice = [];
+    while (slice.length < PAGE && me.shown < total) {
+      const k = me.shown++;
+      slice.push(k < me.order.length ? me.order[k] : me.tail[k - me.order.length]);
+    }
+    const libIdx = slice.filter((x) => typeof x === 'number');
+    const det = libIdx.length ? await getDetails(M, libIdx) : [];
     if (session !== me) return;
-    appendItems($('#grid'), r.items);
-  } catch (err) {
-    if (err.name === 'AbortError') return;
-    me.ow.hasMore = false;
-    if (session === me) setStatus($('#status').innerHTML + ` <span class="note">· ${esc(err.message)}</span>`);
+    let j = 0;
+    appendItems(slice.map((x) => (typeof x === 'number' ? toCard(det[j++]) : x)));
+  } catch (e) {
+    if (session === me) console.warn('page load', e);
   } finally {
     if (session === me) { me.loading = false; maybeLoadMore(); }
   }
@@ -237,19 +253,19 @@ function maybeLoadMore() {
 }
 
 function useVisual() {
-  return !!library?.visual && settings.get().ranking !== 'keyword';
+  return !!M && M.withVectors > 0 && settings.get().ranking !== 'keyword';
 }
 
 function renderRanking() {
   const seg = $('#rankSeg');
-  const has = !!library?.visual;
+  const has = !!M && M.withVectors > 0;
   seg.hidden = false;
   const mode = has && settings.get().ranking !== 'keyword' ? 'visual' : 'keyword';
   $$('button', seg).forEach((b) => {
     b.setAttribute('aria-pressed', b.dataset.rank === mode);
     if (b.dataset.rank === 'visual') {
       b.disabled = !has;
-      b.title = has ? `Rank by how images look (${library.visual.covered.toLocaleString()} of ${library.items.length.toLocaleString()} images analysed)` : `Visual index not available yet${visualError ? ` (${visualError})` : ''}`;
+      b.title = has ? `Rank by how images look (${M.withVectors.toLocaleString()} of ${M.N.toLocaleString()} images analysed)` : 'Visual index not available yet';
     }
   });
 }
@@ -265,6 +281,7 @@ function bindRanking() {
   $('#reshuffle').onclick = () => { runSearch(); window.scrollTo({ top: $('.results').offsetTop - 80, behavior: 'smooth' }); };
   $('#status').addEventListener('click', (e) => {
     if (e.target.closest('[data-clear-like]')) { state.like = null; runSearch(); }
+    if (e.target.closest('[data-rerank]')) runSearch();
   });
   // Start fetching the text model as soon as someone heads for the search box.
   $('#q').addEventListener('focus', () => { if (useVisual() && !textModelFailed) loadTextModel().catch(() => {}); }, { once: true });
@@ -277,6 +294,8 @@ const MUSEUM_HOME = {
   aic: 'https://www.artic.edu/collection',
   vam: 'https://collections.vam.ac.uk/',
   cooperhewitt: 'https://www.cooperhewitt.org/collection/',
+  met: 'https://www.metmuseum.org/art/collection',
+  commons: 'https://commons.wikimedia.org/',
 };
 
 function toCard(it) {
@@ -292,7 +311,10 @@ function toCard(it) {
     caption: it.x || '',
   };
   if (it.via?.startsWith('catalog:')) {
-    return { ...base, museum: true, creator: it.m || it.b, creatorUrl: '', source: it.b, sourceUrl: MUSEUM_HOME[it.s] || '', license: it.lic || '© rights holder — see museum record' };
+    return { ...base, museum: true, creator: it.m || it.b, creatorUrl: '', source: it.b, sourceUrl: MUSEUM_HOME[it.s] || '', license: it.lic || '© rights holder — see source record' };
+  }
+  if (it.via?.startsWith('feed:')) {
+    return { ...base, creator: it.b, creatorUrl: '', source: it.b, sourceUrl: it.home || '', license: '© publisher — see article' };
   }
   const ig = it.s === 'instagram';
   const tag = it.via?.startsWith('tag:') ? it.via.slice(4) : '';
@@ -335,7 +357,8 @@ function makeCard(item, n, { onRemove } = {}) {
     else node.remove();
   };
   $('.num', node).textContent = String(n).padStart(3, '0');
-  $('.ttl', node).textContent = item.museum ? item.title : item.creator?.startsWith('@') || item.id.startsWith('t:') ? item.creator : item.title;
+  if (item.live) node.classList.add('card--live');
+  $('.ttl', node).textContent = item.museum || item.live ? item.title : item.creator?.startsWith('@') || item.id.startsWith('t:') ? item.creator : item.title;
   $('.ttl', node).title = item.title;
   frame.onclick = () => openLightbox(item, n);
   const sv = $('.card__save', node);
@@ -352,7 +375,7 @@ function makeCard(item, n, { onRemove } = {}) {
   return node;
 }
 
-function appendItems(grid, items) {
+function appendItems(items) {
   const me = session;
   const entries = [];
   for (const it of items) {
@@ -367,7 +390,7 @@ function appendItems(grid, items) {
   gridM.append(entries);
 }
 
-function showSkeletons(grid, n) {
+function showSkeletons(n) {
   const ratios = [1.3, .8, 1, 1.5, .75, 1.2];
   gridM.append(Array.from({ length: n }, (_, i) => {
     const c = el('div', { className: 'card skeleton' });
@@ -442,7 +465,8 @@ function bindLightbox() {
   };
   $('#lbSimilar').onclick = () => {
     lb.close();
-    if (library?.items.some((x) => x.id === lbItem.id)) {
+    const li = M ? indexOfId(M, lbItem.id) : -1;
+    if (li >= 0 && hasVec(M, li)) {
       state.like = lbItem.id;
       state.text = '';
       $('#q').value = '';
@@ -531,12 +555,13 @@ function bindSettings() {
   $('#settingsBtn').onclick = () => {
     const s = settings.get();
     f.openWeb.checked = !!s.openWeb;
+    f.live.checked = s.live !== false;
     dlg.showModal();
   };
   dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
   dlg.addEventListener('close', () => {
     if (dlg.returnValue !== 'save') return;
-    settings.set({ openWeb: f.openWeb.checked });
+    settings.set({ ...settings.get(), openWeb: f.openWeb.checked, live: f.live.checked });
     toast('Settings saved');
     runSearch();
   });

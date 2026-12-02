@@ -1,6 +1,6 @@
 {
-  "_readme": "Curated sources for the FRMFNDR library. Tumblr blog names (the part after tumblr.com/), Tumblr tag feeds, Instagram usernames (used only when Instagram is connected) and museum catalog search terms per group. 'depth' = recent posts kept per blog; catalogs.perTerm = objects kept per catalog per search term. Edit and save to trigger a refresh.",
-  "depth": 400,
+  "_readme": "Curated sources for the FRMFNDR library. Tumblr blog names (the part after tumblr.com/), Tumblr tag feeds, Instagram usernames (used only when Instagram is connected), design publication feeds (RSS) and museum/Commons search terms per group. 'depth' = recent posts kept per blog; catalogs.perTerm = objects kept per catalog per search term. Edit and save to trigger a refresh.",
+  "depth": 1000,
   "tagDepth": 120,
   "groups": [
     {
@@ -33,10 +33,12 @@
         "chair",
         "stool",
         "lamp",
+        "pendant light",
         "radio",
         "telephone",
         "clock",
         "kettle",
+        "coffee maker",
         "camera",
         "toaster",
         "fan",
@@ -44,7 +46,64 @@
         "vase",
         "tableware",
         "calculator",
-        "speaker"
+        "speaker",
+        "headphones",
+        "television",
+        "hair dryer",
+        "computer",
+        "watch",
+        "sewing machine",
+        "vacuum cleaner",
+        "blender",
+        "pen",
+        "bottle",
+        "bowl",
+        "teapot",
+        "cutlery"
+      ],
+      "feeds": [
+        {
+          "id": "yanko",
+          "name": "Yanko Design",
+          "url": "https://www.yankodesign.com/feed/",
+          "home": "https://www.yankodesign.com/"
+        },
+        {
+          "id": "designboom-design",
+          "name": "designboom",
+          "url": "https://www.designboom.com/design/feed/",
+          "home": "https://www.designboom.com/design/"
+        },
+        {
+          "id": "designboom-tech",
+          "name": "designboom",
+          "url": "https://www.designboom.com/technology/feed/",
+          "home": "https://www.designboom.com/technology/"
+        },
+        {
+          "id": "dezeen-design",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/design/feed/",
+          "home": "https://www.dezeen.com/design/"
+        },
+        {
+          "id": "design-milk",
+          "name": "Design Milk",
+          "url": "https://design-milk.com/feed/",
+          "home": "https://design-milk.com/"
+        },
+        {
+          "id": "core77",
+          "name": "Core77",
+          "url": "https://feeds.feedburner.com/core77/blog",
+          "home": "https://www.core77.com/"
+        },
+        {
+          "id": "leibal",
+          "name": "Leibal",
+          "url": "https://leibal.com/feed/",
+          "home": "https://leibal.com/"
+        }
       ]
     },
     {
@@ -77,7 +136,21 @@
         "enamel",
         "glass vessel",
         "ceramic glaze",
-        "anodized aluminum"
+        "anodized aluminum",
+        "bakelite",
+        "acrylic",
+        "chrome",
+        "terrazzo",
+        "stoneware",
+        "resin"
+      ],
+      "feeds": [
+        {
+          "id": "materialdistrict",
+          "name": "MaterialDistrict",
+          "url": "https://materialdistrict.com/feed/",
+          "home": "https://materialdistrict.com/"
+        }
       ]
     },
     {
@@ -106,10 +179,23 @@
       ],
       "catalogTerms": [
         "automobile",
+        "concept car",
         "bicycle",
         "motorcycle",
         "scooter",
-        "vehicle model"
+        "vehicle model",
+        "racing car",
+        "car interior",
+        "aircraft model",
+        "train"
+      ],
+      "feeds": [
+        {
+          "id": "carbodydesign",
+          "name": "Car Body Design",
+          "url": "https://www.carbodydesign.com/feed/",
+          "home": "https://www.carbodydesign.com/"
+        }
       ]
     },
     {
@@ -141,7 +227,26 @@
         "shelving",
         "desk",
         "armchair",
-        "screen"
+        "screen",
+        "bed",
+        "lounge chair",
+        "dining chair",
+        "sideboard",
+        "interior"
+      ],
+      "feeds": [
+        {
+          "id": "dezeen-interiors",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/interiors/feed/",
+          "home": "https://www.dezeen.com/interiors/"
+        },
+        {
+          "id": "dezeen-architecture",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/architecture/feed/",
+          "home": "https://www.dezeen.com/architecture/"
+        }
       ]
     },
     {
@@ -173,14 +278,27 @@
         "geodesic",
         "modular",
         "architectural model",
-        "perforated"
+        "perforated",
+        "tensegrity",
+        "shell structure",
+        "voronoi",
+        "3D printed",
+        "origami"
+      ],
+      "feeds": [
+        {
+          "id": "parametric-architecture",
+          "name": "Parametric Architecture",
+          "url": "https://parametric-architecture.com/feed/",
+          "home": "https://parametric-architecture.com/"
+        }
       ]
     }
   ],
   "catalogs": {
-    "_readme": "Museum collections searched once a month with each group's 'catalogTerms'. Set enabled to false to switch one off.",
+    "_readme": "Museum and Wikimedia Commons collections searched once a month with each group's 'catalogTerms'. Set enabled to false to switch one off; perTerm = objects kept per search term.",
     "refreshDays": 30,
-    "perTerm": 40,
+    "perTerm": 50,
     "aic": {
       "enabled": true,
       "name": "Art Institute of Chicago"
@@ -192,6 +310,17 @@
     "cooperhewitt": {
       "enabled": true,
       "name": "Cooper Hewitt"
+    },
+    "met": {
+      "enabled": true,
+      "name": "The Met",
+      "perTerm": 40
+    },
+    "commons": {
+      "enabled": true,
+      "name": "Wikimedia Commons",
+      "perTerm": 60
     }
-  }
+  },
+  "feedDepth": 800
 }

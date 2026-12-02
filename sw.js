@@ -1,7 +1,8 @@
 // FRMFNDR service worker: app shell offline, recent thumbnails cached, API always live.
-const VERSION = 'frmfndr-v6';
+const VERSION = 'frmfndr-v7';
 const SHELL = `${VERSION}-shell`;
 const IMAGES = `${VERSION}-img`;
+const DATA = 'frmfndr-data'; // kept across app versions; old library versions are pruned by the app
 const MAX_IMAGES = 300;
 
 const SHELL_FILES = [
@@ -17,6 +18,8 @@ const SHELL_FILES = [
   './js/library.js',
   './js/visual.js',
   './js/organic.js',
+  './js/map.js',
+  './js/live.js',
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-192.png',
@@ -30,7 +33,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => !k.startsWith(VERSION)).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => !k.startsWith(VERSION) && k !== DATA).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -42,6 +45,21 @@ self.addEventListener('fetch', (e) => {
 
   // Search APIs: always network.
   if (/api\.(openverse\.org|unsplash\.com|pexels\.com)$/.test(url.hostname) && !url.pathname.includes('/thumb')) return;
+
+  // Versioned library files (data/...?v=<build>) never change: cache first, so the map
+  // downloads once per library update and searches work offline.
+  if (url.origin === self.location.origin && url.pathname.includes('/data/') && url.searchParams.has('v')) {
+    e.respondWith(
+      caches.open(DATA).then(async (cache) => {
+        const hit = await cache.match(req);
+        if (hit) return hit;
+        const res = await fetch(req);
+        if (res.ok) cache.put(req, res.clone());
+        return res;
+      })
+    );
+    return;
+  }
 
   // Same-origin app shell: network first so updates land, cache as fallback for offline.
   if (url.origin === self.location.origin) {

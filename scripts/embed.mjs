@@ -23,7 +23,7 @@ const { AutoProcessor, AutoTokenizer, CLIPVisionModelWithProjection, CLIPTextMod
 import { AESTHETICS, FORM_VIS, QUALITY_VIS } from '../js/vocab.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const DATA = (f) => join(ROOT, 'data', f);
+const DATA = (f) => join(process.env.FRMFNDR_STATE ? join(process.cwd(), process.env.FRMFNDR_STATE) : join(ROOT, 'data'), f);
 export const MODEL = 'Xenova/clip-vit-base-patch32';
 const DIM = 512;
 const BATCH = 16;
