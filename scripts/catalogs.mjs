@@ -9,7 +9,7 @@ const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
 const uniq = (a) => [...new Set(a.filter(Boolean).map((x) => String(x).toLowerCase().trim()))];
 
 // Flat-art and paper types we never want in a form library
-const FLAT = /\b(drawing|drawings|design for|print|prints|etching|engraving|lithograph|photograph|photo|negative|poster|book|page|textile|wallpaper|wallcovering|sample book|sketch|watercolou?r|painting|manuscript|stamp|coin|medal|ephemera|card|advert|label|pattern book|fabric|embroidery|lace)\b/i;
+const FLAT = /\b(drawing|drawings|designs? for|study for|studies|study|mural|plates?|illustrations?|sidewall|swatch|print|prints|etching|engraving|lithograph|photograph|photo|negative|poster|book|page|textile|wallpaper|wallcovering|sample book|sketch|watercolou?r|painting|manuscript|stamp|coin|medal|ephemera|card|advert|label|pattern book|fabric|embroidery|lace)\b/i;
 
 async function getJSON(url, opts = {}, tries = 4) {
   // Tests only: CATALOG_MOCK=http://127.0.0.1:9900 sends requests to a local mock server.
@@ -29,6 +29,7 @@ const AIC_SKIP_TYPES = /painting|print|photograph|drawing|textile|book|coin|mini
 
 export const aic = {
   id: 'aic',
+  version: 2,
   name: 'Art Institute of Chicago',
   async search(term, group, cap) {
     const url = `https://api.artic.edu/api/v1/artworks/search?q=${encodeURIComponent(term)}&limit=100&fields=${AIC_FIELDS}`;
@@ -62,6 +63,7 @@ const flipName = (n = '') => (/^[^,]+, [^,]+$/.test(n) ? n.split(', ').reverse()
 
 export const vam = {
   id: 'vam',
+  version: 2,
   name: 'V&A',
   async search(term, group, cap) {
     const url = `https://api.vam.ac.uk/v2/objects/search?q=${encodeURIComponent(term)}&images_exist=1&page_size=100&response_format=json`;
@@ -101,11 +103,15 @@ const strings = (x) => {
   return [];
 };
 
+// Departments that hold flat work (drawings, prints, textiles, wallpaper) rather than objects
+const CH_FLAT_DEPTS = /drawing|print|graphic|textile|wallcovering|library|archive/i;
+
 export const cooperhewitt = {
   id: 'cooperhewitt',
+  version: 2,
   name: 'Cooper Hewitt',
   async search(term, group, cap) {
-    const query = `{ object(general: ${JSON.stringify(term)}, hasImages: true, size: 100, page: 1) { id identifier title summary date classification maker { summary } multimedia } }`;
+    const query = `{ object(general: ${JSON.stringify(term)}, hasImages: true, size: 100, page: 1) { id identifier title summary date classification department maker { summary } multimedia } }`;
     const data = await getJSON('https://api.cooperhewitt.org/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query }) });
     await sleep(2200); // stay well under 30/minute
     if (data.errors?.length) throw new Error(data.errors.map((e) => e.message).join('; ').slice(0, 200));
@@ -116,6 +122,7 @@ export const cooperhewitt = {
       const classes = strings(r.classification);
       const title = strings(r.title)[0] || strings(r.summary)[0] || 'Object';
       if (FLAT.test(`${title} ${classes.join(' ')}`)) continue;
+      if (CH_FLAT_DEPTS.test(strings(r.department).join(' '))) continue;
       const dims = Object.fromEntries((media.large?.measurements?.dimensions || []).map((d) => [d.dimension, d.value]));
       const ids = Object.fromEntries((r.identifier || []).map((i) => [i.type, i.value]));
       const maker = strings((r.maker || []).map((m) => m.summary))[0] || '';

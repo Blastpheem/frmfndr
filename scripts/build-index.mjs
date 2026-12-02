@@ -217,12 +217,13 @@ async function main() {
   // Museum catalogs are re-searched only when their terms change or every `refreshDays`.
   const catCfg = cfg.catalogs || {};
   const catState = { ...(prev.catalogs || {}) };
-  const catHash = createHash('sha1').update(JSON.stringify([catCfg.perTerm, cfg.groups.map((g) => [g.id, g.catalogTerms || []])])).digest('hex').slice(0, 12);
+  // Re-search a catalog when its terms or its connector change
+  const hashFor = (id) => createHash('sha1').update(JSON.stringify([CATALOGS[id].version || 1, catCfg.perTerm, cfg.groups.map((g) => [g.id, g.catalogTerms || []])])).digest('hex').slice(0, 12);
   const enabledCats = Object.keys(CATALOGS).filter((id) => catCfg[id]?.enabled);
   const recrawl = enabledCats.filter((id) => {
     const st = catState[id];
     const age = st ? (Date.now() - new Date(st.built).getTime()) / 864e5 : Infinity;
-    return FULL || !st || st.hash !== catHash || age > (catCfg.refreshDays || 30);
+    return FULL || !st || st.hash !== hashFor(id) || age > (catCfg.refreshDays || 30);
   });
 
   const keep = (prev.items || []).filter((it) => it.s !== 'instagram' && !recrawl.includes(it.s));
@@ -282,7 +283,7 @@ async function main() {
       }
     }
     report.push(`museum  ${id.padEnd(28)} +${n}${errors ? ` (${errors} searches failed)` : ''}`);
-    if (n > 0) catState[id] = { hash: catHash, built: new Date().toISOString() };
+    if (n > 0) catState[id] = { hash: hashFor(id), built: new Date().toISOString() };
   }
   for (const id of Object.keys(catState)) if (!enabledCats.includes(id)) delete catState[id];
 
