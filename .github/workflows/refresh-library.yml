@@ -15,7 +15,7 @@ on:
         default: false
   push:
     branches: [main]
-    paths: [data/sources.json, js/vocab.js, scripts/**]
+    paths: [data/sources.json, js/vocab.js, scripts/build-index.mjs, scripts/embed.mjs]
 
 permissions:
   contents: write
