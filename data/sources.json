@@ -1,6 +1,6 @@
 {
   "_readme": "Curated sources for the FRMFNDR library. Tumblr blog names (the part after tumblr.com/), Tumblr tag feeds, Instagram usernames (used only when Instagram is connected), design publication feeds (RSS) and museum/Commons search terms per group. 'depth' = recent posts kept per blog; catalogs.perTerm = objects kept per catalog per search term. Edit and save to trigger a refresh.",
-  "depth": 1000,
+  "depth": 2500,
   "tagDepth": 120,
   "groups": [
     {
