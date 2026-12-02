@@ -12,6 +12,8 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+import { CATALOGS } from './catalogs.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCES = join(ROOT, 'data/sources.json');
@@ -212,7 +214,18 @@ async function main() {
   if (!FULL) { try { prev = JSON.parse(await readFile(INDEX, 'utf8')); } catch { /* first run */ } }
 
   // Instagram media URLs expire, so Instagram items are always replaced, never kept.
-  const keep = (prev.items || []).filter((it) => it.s !== 'instagram');
+  // Museum catalogs are re-searched only when their terms change or every `refreshDays`.
+  const catCfg = cfg.catalogs || {};
+  const catState = { ...(prev.catalogs || {}) };
+  const catHash = createHash('sha1').update(JSON.stringify([catCfg.perTerm, cfg.groups.map((g) => [g.id, g.catalogTerms || []])])).digest('hex').slice(0, 12);
+  const enabledCats = Object.keys(CATALOGS).filter((id) => catCfg[id]?.enabled);
+  const recrawl = enabledCats.filter((id) => {
+    const st = catState[id];
+    const age = st ? (Date.now() - new Date(st.built).getTime()) / 864e5 : Infinity;
+    return FULL || !st || st.hash !== catHash || age > (catCfg.refreshDays || 30);
+  });
+
+  const keep = (prev.items || []).filter((it) => it.s !== 'instagram' && !recrawl.includes(it.s));
   const known = new Set(keep.map((it) => it.id));
   const fresh = [];
   const report = [];
@@ -252,16 +265,37 @@ async function main() {
     console.log('Instagram credentials not set — skipping Instagram.');
   }
 
+  for (const id of enabledCats) {
+    if (!recrawl.includes(id)) { report.push(`museum  ${id.padEnd(28)} kept (searched ${catState[id].built.slice(0, 10)})`); continue; }
+    const cat = CATALOGS[id];
+    let n = 0, errors = 0;
+    for (const g of cfg.groups) {
+      for (const term of g.catalogTerms || []) {
+        try {
+          const got = await cat.search(term, g.id, catCfg.perTerm || 40);
+          fresh.push(...got);
+          n += got.length;
+        } catch (e) {
+          errors++;
+          report.push(`museum  ${id.padEnd(28)} "${term}" ERROR ${e.message}`);
+        }
+      }
+    }
+    report.push(`museum  ${id.padEnd(28)} +${n}${errors ? ` (${errors} searches failed)` : ''}`);
+    if (n > 0) catState[id] = { hash: catHash, built: new Date().toISOString() };
+  }
+  for (const id of Object.keys(catState)) if (!enabledCats.includes(id)) delete catState[id];
+
   // Merge, dedupe by id and by image, cap per source.
   const byId = new Map();
   for (const it of [...fresh, ...keep]) if (!byId.has(it.id)) byId.set(it.id, it);
   const seenImg = new Set();
   const perSource = new Map();
-  const capFor = (it) => (it.via?.startsWith('tag:') ? cfg.tagDepth || 120 : cfg.depth || 400);
+  const capFor = (it) => (it.via?.startsWith('catalog:') ? Infinity : it.via?.startsWith('tag:') ? cfg.tagDepth || 120 : cfg.depth || 400);
   const allowedBlogs = new Set(cfg.groups.flatMap((g) => [...(g.tumblr || []), ...(g.instagram || [])]));
   const allowedTags = new Set(cfg.groups.flatMap((g) => (g.tags || []).map((t) => 'tag:' + t)));
   const items = [...byId.values()]
-    .filter((it) => (it.via?.startsWith('tag:') ? allowedTags.has(it.via) : allowedBlogs.has(it.b)))
+    .filter((it) => (it.via?.startsWith('catalog:') ? enabledCats.includes(it.s) : it.via?.startsWith('tag:') ? allowedTags.has(it.via) : allowedBlogs.has(it.b)))
     .sort((a, b) => b.d - a.d)
     .filter((it) => {
       const imgKey = it.img.replace(/\/s\d+x\d+\//, '/');
@@ -274,7 +308,7 @@ async function main() {
     });
 
   const groups = cfg.groups.map(({ id, label, keywords }) => ({ id, label, keywords }));
-  const out = { v: 1, built: new Date().toISOString(), count: items.length, groups, items };
+  const out = { v: 1, built: new Date().toISOString(), count: items.length, groups, catalogs: catState, items };
   await mkdir(dirname(INDEX), { recursive: true });
   await writeFile(INDEX, JSON.stringify(out));
 

@@ -271,23 +271,35 @@ function bindRanking() {
 function clip(t, n) { return t.length > n ? t.slice(0, n - 1) + '…' : t; }
 
 // Library item -> card
+const MUSEUM_HOME = {
+  aic: 'https://www.artic.edu/collection',
+  vam: 'https://collections.vam.ac.uk/',
+  cooperhewitt: 'https://www.cooperhewitt.org/collection/',
+};
+
 function toCard(it) {
-  const ig = it.s === 'instagram';
-  const tag = it.via?.startsWith('tag:') ? it.via.slice(4) : '';
-  return {
+  const base = {
     id: it.id,
     thumb: it.img,
     full: it.full || it.img,
     w: it.w || 4, h: it.h || 5, sized: !!(it.w && it.h),
     title: it.t || it.x || 'Untitled',
-    creator: (ig ? '@' : '') + it.b,
-    creatorUrl: ig ? `https://www.instagram.com/${it.b}/` : `https://www.tumblr.com/${it.b}`,
-    source: (ig ? 'Instagram' : 'Tumblr') + (tag ? ` · #${tag}` : ''),
     page: it.u,
-    license: '© original creator — see post',
     licenseUrl: '',
     tags: it.tags || [],
     caption: it.x || '',
+  };
+  if (it.via?.startsWith('catalog:')) {
+    return { ...base, museum: true, creator: it.m || it.b, creatorUrl: '', source: it.b, sourceUrl: MUSEUM_HOME[it.s] || '', license: it.lic || '© rights holder — see museum record' };
+  }
+  const ig = it.s === 'instagram';
+  const tag = it.via?.startsWith('tag:') ? it.via.slice(4) : '';
+  return {
+    ...base,
+    creator: (ig ? '@' : '') + it.b,
+    creatorUrl: ig ? `https://www.instagram.com/${it.b}/` : `https://www.tumblr.com/${it.b}`,
+    source: (ig ? 'Instagram' : 'Tumblr') + (tag ? ` · #${tag}` : ''),
+    license: '© original creator — see post',
   };
 }
 
@@ -321,7 +333,7 @@ function makeCard(item, n, { onRemove } = {}) {
     else node.remove();
   };
   $('.num', node).textContent = String(n).padStart(3, '0');
-  $('.ttl', node).textContent = item.creator?.startsWith('@') || item.id.startsWith('t:') ? item.creator : item.title;
+  $('.ttl', node).textContent = item.museum ? item.title : item.creator?.startsWith('@') || item.id.startsWith('t:') ? item.creator : item.title;
   $('.ttl', node).title = item.title;
   frame.onclick = () => openLightbox(item, n);
   const sv = $('.card__save', node);
@@ -458,7 +470,9 @@ function openLightbox(item, n) {
   $('#lbTitle').textContent = item.title;
   $('#lbCaption').textContent = item.caption && item.caption !== item.title ? item.caption : '';
   $('#lbCreator').replaceChildren(item.creatorUrl ? el('a', { href: item.creatorUrl, target: '_blank', rel: 'noopener', textContent: item.creator }) : item.creator);
-  $('#lbSource').textContent = item.source;
+  $('#lbSource').replaceChildren(item.sourceUrl ? el('a', { href: item.sourceUrl, target: '_blank', rel: 'noopener', textContent: item.source }) : item.source);
+  $('#lbOpen').textContent = item.museum ? 'Open museum record ↗' : 'Open post ↗';
+  $('#lbCreatorLabel').textContent = item.museum ? 'Maker' : 'Posted by';
   $('#lbLicense').replaceChildren(item.licenseUrl ? el('a', { href: item.licenseUrl, target: '_blank', rel: 'noopener', textContent: item.license || 'See source' }) : (item.license || 'See source'));
   $('#lbOpen').href = item.page;
   const on = saved.has(item.id);

@@ -12,6 +12,7 @@ data/sources.json  ──►  GitHub Action (daily)  ──►  data/index.json 
  tags, IG accounts       Tumblr API (+ Instagram)
 ```
 
+- **Museum catalogs:** Cooper Hewitt (Smithsonian Design Museum), the V&A and the Art Institute of Chicago are searched once a month with each category's `catalogTerms` (e.g. chair, lamp, radio). Only three-dimensional objects are kept, and each result shows its museum licence.
 - **Curated, predictable:** results come only from the sources you list in `data/sources.json`. You get no random web images.
 - **Fast:** the whole library loads once and is searched locally. Searching never calls an API, and no keys are exposed in the browser.
 - **Visual ranking (default):** the daily job runs every image through CLIP (an image-and-text model) and stores a visual fingerprint per image. Searches rank by how images *look*: your typed description, the aesthetic chips and the form slider are each compared with every image, and memes, screenshots and selfies are pushed down. *More like this* finds visually similar images. Free-text queries load CLIP's text half in the browser (~65 MB, once, cached).
@@ -50,6 +51,7 @@ Open `data/sources.json`. Each group has:
 - `tumblr`: blog names (the part after `tumblr.com/`)
 - `tags`: Tumblr-wide tag feeds (e.g. `"car design"`). These are broader, so keep them specific.
 - `instagram`: usernames, used only when Instagram is connected
+- `catalogTerms`: words searched in the museum catalogs (`catalogs` at the bottom switches museums on/off and sets how many objects per term)
 
 Saving the file on `main` triggers a refresh. `depth` is how many recent posts are kept per blog.
 

@@ -1,5 +1,5 @@
 // FRMFNDR service worker: app shell offline, recent thumbnails cached, API always live.
-const VERSION = 'frmfndr-v4';
+const VERSION = 'frmfndr-v5';
 const SHELL = `${VERSION}-shell`;
 const IMAGES = `${VERSION}-img`;
 const MAX_IMAGES = 300;

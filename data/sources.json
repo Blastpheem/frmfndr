@@ -1,47 +1,197 @@
 {
-  "_readme": "Curated sources for the FRMFNDR library. Add or remove Tumblr blog names (the part after tumblr.com/) or Instagram usernames, then run the 'Refresh library' workflow. 'depth' is how many recent posts to keep per blog.",
+  "_readme": "Curated sources for the FRMFNDR library. Tumblr blog names (the part after tumblr.com/), Tumblr tag feeds, Instagram usernames (used only when Instagram is connected) and museum catalog search terms per group. 'depth' = recent posts kept per blog; catalogs.perTerm = objects kept per catalog per search term. Edit and save to trigger a refresh.",
   "depth": 400,
   "tagDepth": 120,
   "groups": [
     {
       "id": "product",
       "label": "Product & ID",
-      "keywords": ["industrial design", "product design", "object"],
-      "tumblr": ["industrialdesigners", "industrialdesignuniverse", "id-al", "theminimalisto", "freshdesignflow", "drawingisthinking", "research-lighting", "designboom"],
-      "tags": ["industrial design", "product design"],
-      "instagram": ["lemanoosh", "karim_rashid_official"]
+      "keywords": [
+        "industrial design",
+        "product design",
+        "object"
+      ],
+      "tumblr": [
+        "industrialdesigners",
+        "industrialdesignuniverse",
+        "id-al",
+        "theminimalisto",
+        "freshdesignflow",
+        "drawingisthinking",
+        "research-lighting",
+        "designboom"
+      ],
+      "tags": [
+        "industrial design",
+        "product design"
+      ],
+      "instagram": [
+        "lemanoosh",
+        "karim_rashid_official"
+      ],
+      "catalogTerms": [
+        "chair",
+        "stool",
+        "lamp",
+        "radio",
+        "telephone",
+        "clock",
+        "kettle",
+        "camera",
+        "toaster",
+        "fan",
+        "typewriter",
+        "vase",
+        "tableware",
+        "calculator",
+        "speaker"
+      ]
     },
     {
       "id": "cmf",
       "label": "CMF",
-      "keywords": ["color", "material", "finish", "cmf", "palette", "texture"],
-      "tumblr": ["color-palettes", "cmfdesign"],
-      "tags": ["cmf", "cmf design", "material texture"],
-      "instagram": ["materialdistrict", "pantone"]
+      "keywords": [
+        "color",
+        "material",
+        "finish",
+        "cmf",
+        "palette",
+        "texture"
+      ],
+      "tumblr": [
+        "color-palettes",
+        "cmfdesign"
+      ],
+      "tags": [
+        "cmf",
+        "cmf design",
+        "material texture"
+      ],
+      "instagram": [
+        "materialdistrict",
+        "pantone"
+      ],
+      "catalogTerms": [
+        "plastic",
+        "lacquer",
+        "enamel",
+        "glass vessel",
+        "ceramic glaze",
+        "anodized aluminum"
+      ]
     },
     {
       "id": "auto",
       "label": "Automotive",
-      "keywords": ["car", "automotive", "vehicle", "transportation"],
-      "tumblr": ["cardesignmilestones", "carmaniacos", "cardesignerswithtape", "cardesignpics", "mardem-sketches"],
-      "tags": ["car design", "concept car"],
-      "instagram": ["cardesignnews", "italdesign_official"]
+      "keywords": [
+        "car",
+        "automotive",
+        "vehicle",
+        "transportation"
+      ],
+      "tumblr": [
+        "cardesignmilestones",
+        "carmaniacos",
+        "cardesignerswithtape",
+        "cardesignpics",
+        "mardem-sketches"
+      ],
+      "tags": [
+        "car design",
+        "concept car"
+      ],
+      "instagram": [
+        "cardesignnews",
+        "italdesign_official"
+      ],
+      "catalogTerms": [
+        "automobile",
+        "bicycle",
+        "motorcycle",
+        "scooter",
+        "vehicle model"
+      ]
     },
     {
       "id": "interiors",
       "label": "Interiors & Architecture",
-      "keywords": ["interior", "architecture", "furniture", "space"],
-      "tumblr": ["designedinteriors", "dezeen", "archdigest"],
-      "tags": ["interior design", "furniture design"],
-      "instagram": ["archdigest", "dezeen"]
+      "keywords": [
+        "interior",
+        "architecture",
+        "furniture",
+        "space"
+      ],
+      "tumblr": [
+        "designedinteriors",
+        "dezeen",
+        "archdigest"
+      ],
+      "tags": [
+        "interior design",
+        "furniture design"
+      ],
+      "instagram": [
+        "archdigest",
+        "dezeen"
+      ],
+      "catalogTerms": [
+        "sofa",
+        "table",
+        "cabinet",
+        "shelving",
+        "desk",
+        "armchair",
+        "screen"
+      ]
     },
     {
       "id": "computational",
       "label": "Biomimicry & Computational",
-      "keywords": ["parametric", "computational", "generative", "biomimicry", "voronoi"],
-      "tumblr": ["parametricworld", "design-precedent", "computationaldesign"],
-      "tags": ["parametric design", "biomimicry", "generative design"],
-      "instagram": ["parametric.architecture", "zha.world"]
+      "keywords": [
+        "parametric",
+        "computational",
+        "generative",
+        "biomimicry",
+        "voronoi"
+      ],
+      "tumblr": [
+        "parametricworld",
+        "design-precedent",
+        "computationaldesign"
+      ],
+      "tags": [
+        "parametric design",
+        "biomimicry",
+        "generative design"
+      ],
+      "instagram": [
+        "parametric.architecture",
+        "zha.world"
+      ],
+      "catalogTerms": [
+        "lattice",
+        "geodesic",
+        "modular",
+        "architectural model",
+        "perforated"
+      ]
     }
-  ]
+  ],
+  "catalogs": {
+    "_readme": "Museum collections searched once a month with each group's 'catalogTerms'. Set enabled to false to switch one off.",
+    "refreshDays": 30,
+    "perTerm": 40,
+    "aic": {
+      "enabled": true,
+      "name": "Art Institute of Chicago"
+    },
+    "vam": {
+      "enabled": true,
+      "name": "V&A"
+    },
+    "cooperhewitt": {
+      "enabled": true,
+      "name": "Cooper Hewitt"
+    }
+  }
 }
