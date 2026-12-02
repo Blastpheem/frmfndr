@@ -90,9 +90,12 @@ async function main() {
       prevBuf = new Int8Array(raw.buffer, raw.byteOffset, raw.byteLength).slice();
       // Refused images are retried after a week (entries are "message|ISO date").
       const now = Date.now();
-      prevFailed = Object.fromEntries(Object.entries(meta.failed || {}).filter(([, v]) => {
-        const at = Date.parse(String(v).split('|')[1] || '');
-        return at && now - at < 7 * 864e5;
+      // ...or straight away if the item's image address has changed since.
+      const imgOf = new Map(items.map((it) => [it.id, it.img]));
+      prevFailed = Object.fromEntries(Object.entries(meta.failed || {}).filter(([id, v]) => {
+        const [, when, img] = String(v).split('|');
+        const at = Date.parse(when || '');
+        return at && now - at < 7 * 864e5 && img === imgOf.get(id); // entries without an address are retried
       }));
     }
   } catch { /* first run */ }
@@ -121,6 +124,7 @@ async function main() {
   const fresh = new Map();
   const failed = { ...prevFailed };
   let transient = 0;
+  const why = {}, example = {};
 
   if (todo.length) {
     log('Loading vision model…');
@@ -131,7 +135,7 @@ async function main() {
       const chunk = todo.slice(b, b + BATCH * 4);
       const imgs = await mapLimit(chunk, CONCURRENCY, async (it) => {
         try { return await loadImage(it.img); }
-        catch (e) { try { return await loadImage(it.full); } catch { if (/HTTP 4\d\d/.test(e.message)) failed[it.id] = `${e.message}|${new Date().toISOString()}`; else transient++; return null; } }
+        catch (e) { try { return await loadImage(it.full); } catch { if (/HTTP 4\d\d/.test(e.message)) { failed[it.id] = `${e.message}|${new Date().toISOString()}|${it.img}`; why[`${it.id.split(':')[0]} ${e.message}`] = (why[`${it.id.split(':')[0]} ${e.message}`] || 0) + 1; example[it.id.split(':')[0]] ??= it.img; } else transient++; return null; } }
       });
       const ok = chunk.map((it, i) => [it, imgs[i]]).filter(([, im]) => im);
       for (let s = 0; s < ok.length; s += BATCH) {
@@ -168,6 +172,7 @@ async function main() {
   rows.forEach((r, i) => buf.set(r, i * DIM));
   await writeFile(DATA('vectors.bin'), Buffer.from(buf.buffer));
   await writeFile(DATA('vectors.json'), JSON.stringify({ model: MODEL, dim: DIM, built: new Date().toISOString(), count: ids.length, ids, failed }));
+  if (Object.keys(why).length) log('Images refused, by source:', JSON.stringify(why), 'e.g.', JSON.stringify(example));
   log(`Done: ${ids.length}/${items.length} items have vectors (${fresh.size} new, ${Object.keys(failed).length} images could not be loaded).`);
 }
 

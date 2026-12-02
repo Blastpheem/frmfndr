@@ -191,14 +191,14 @@ const stripHtml = (h = '') => String(h).replace(/<[^>]+>/g, ' ').replace(/&amp;/
 export const commons = {
   id: 'commons',
   name: 'Wikimedia Commons',
-  version: 1,
+  version: 2,
   async search(term, group, cap) {
     const ctx = COMMONS_CONTEXT[group] || 'design';
     const q = term.toLowerCase().includes(ctx) ? term : `${term} ${ctx}`;
     const u = new URL('https://commons.wikimedia.org/w/api.php');
     Object.entries({
       action: 'query', format: 'json', generator: 'search', gsrnamespace: '6', gsrsearch: `${q} filetype:bitmap`,
-      gsrlimit: String(Math.min(50, cap * 2)), prop: 'imageinfo', iiprop: 'url|size|extmetadata', iiurlwidth: '600',
+      gsrlimit: String(Math.min(50, cap * 2)), prop: 'imageinfo', iiprop: 'url|size|extmetadata', iiurlwidth: '500', // Wikimedia only serves standard thumbnail widths
       iiextmetadatafilter: 'Artist|LicenseShortName|ImageDescription|Categories',
     }).forEach(([k, v]) => u.searchParams.set(k, v));
     const d = await getJSON(u.toString(), { headers: { 'Api-User-Agent': UA } });

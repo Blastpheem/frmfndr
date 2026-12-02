@@ -144,14 +144,7 @@
         "stoneware",
         "resin"
       ],
-      "feeds": [
-        {
-          "id": "materialdistrict",
-          "name": "MaterialDistrict",
-          "url": "https://materialdistrict.com/feed/",
-          "home": "https://materialdistrict.com/"
-        }
-      ]
+      "feeds": []
     },
     {
       "id": "auto",
@@ -312,9 +305,10 @@
       "name": "Cooper Hewitt"
     },
     "met": {
-      "enabled": true,
+      "enabled": false,
       "name": "The Met",
-      "perTerm": 40
+      "perTerm": 40,
+      "_note": "Off in the daily job: The Met's API answers GitHub's servers with 410 Gone. Still used by live search in the browser."
     },
     "commons": {
       "enabled": true,

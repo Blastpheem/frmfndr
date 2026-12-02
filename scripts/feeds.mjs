@@ -53,5 +53,6 @@ export async function readFeed(feed, group) {
       u: link, d: Number.isFinite(when) ? Math.floor(when / 1000) : Math.floor(Date.now() / 1000), n: 0,
     });
   }
+  if (!out.length) throw new Error(`${entries.length} entries but none with a usable image`);
   return out;
 }

@@ -26,7 +26,7 @@ async function commons(q, signal) {
   Object.entries({
     action: 'query', format: 'json', origin: '*', generator: 'search', gsrnamespace: '6',
     gsrsearch: `${q} filetype:bitmap`, gsrlimit: '30', prop: 'imageinfo',
-    iiprop: 'url|size|extmetadata', iiurlwidth: '600', iiextmetadatafilter: 'Artist|LicenseShortName|ImageDescription',
+    iiprop: 'url|size|extmetadata', iiurlwidth: '500', iiextmetadatafilter: 'Artist|LicenseShortName|ImageDescription',
   }).forEach(([k, v]) => u.searchParams.set(k, v));
   const d = await json(u, signal);
   return Object.values(d.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0)).map((p) => {
