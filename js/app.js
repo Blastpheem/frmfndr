@@ -5,6 +5,7 @@ import { loadLibrary, search, searchVisual, similar, tokens } from './library.js
 import { loadVectors, loadTextModel, textScores } from './visual.js';
 import { settings, saved, lastState } from './store.js';
 import { Masonry } from './masonry.js';
+import { organic } from './organic.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -152,7 +153,7 @@ function runSearch() {
   let lead = '';
   if (library && library.items.length && state.like) {
     const { results, source, ranking } = similar(library, state.like, state.group);
-    me.cards = results.map(toCard);
+    me.cards = organic(results).map(toCard);
     const title = source ? (source.t || source.b) : 'that image';
     lead = `${me.cards.length.toLocaleString()} forms that ${ranking === 'visual' ? 'look like' : 'share tags with'} <em>${esc(clip(title, 60))}</em>${where} <button type="button" class="linkbtn" data-clear-like>Clear</button>`;
   } else if (library && library.items.length) {
@@ -164,7 +165,7 @@ function runSearch() {
       pending = !zText;
     }
     const { results, words, ranking } = visual ? searchVisual(library, state, zText) : search(library, state);
-    me.cards = results.map(toCard);
+    me.cards = organic(results).map(toCard);
     const n = me.cards.length;
     const what = words.length ? ` for <em>${esc(state.text.trim())}</em>` : '';
     lead = n
@@ -261,6 +262,7 @@ function bindRanking() {
       runSearch();
     };
   });
+  $('#reshuffle').onclick = () => { runSearch(); window.scrollTo({ top: $('.results').offsetTop - 80, behavior: 'smooth' }); };
   $('#status').addEventListener('click', (e) => {
     if (e.target.closest('[data-clear-like]')) { state.like = null; runSearch(); }
   });
