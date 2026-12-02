@@ -88,7 +88,7 @@ export function search(library, state) {
     if (!ok(it)) return;
     const k = keyword(it, Q);
     if (Q.words.length && !k.cover) return;
-    if (!Q.words.length && Q.chipKeys.length && !k.chips) return;
+    if (!Q.words.length && Q.chipKeys.length && k.chips < Q.chipKeys.length) return;
     scored.push({ it, ...k, d: it.d || 0 });
   });
   scored.sort((a, b) => b.cover - a.cover || b.chips - a.chips || b.score - a.score || b.d - a.d);
@@ -104,6 +104,7 @@ export function searchVisual(library, state, zText) {
   const Q = prepQuery(state);
   const ok = inGroup(state.group);
   const { fw } = Q;
+  const formOn = state.form !== null && state.form !== undefined;
   const scored = [];
   library.items.forEach((it, i) => {
     if (!ok(it)) return;
@@ -124,17 +125,26 @@ export function searchVisual(library, state, zText) {
       }
     }
     if (Q.chips.length) {
-      let best = -Infinity, sum = 0;
-      for (const c of Q.chips) { const z = hasVec ? V.chip[c.id][i] : 0; sum += z; best = Math.max(best, z); }
-      s += sum + k.chips * 0.4;
-      if (!Q.words.length) include = (hasVec && best > 0.8) || k.chips > 0;
+      // All selected looks must be present: rank by the weakest one, so "glossy + soft" means both.
+      let min = Infinity, sum = 0;
+      for (const c of Q.chips) { const z = hasVec ? V.chip[c.id][i] : -9; sum += z; min = Math.min(min, z); }
+      const allKw = k.chips === Q.chips.length;
+      s += 1.5 * Math.max(min, -3) + (0.5 * sum) / Q.chips.length + k.chips * 0.3;
+      if (!Q.words.length) include = (hasVec && min > (Q.chips.length === 1 ? 0.8 : 0.5)) || allKw;
+      else include = include && (!hasVec || min > -0.5 || allKw);
     }
     if (!include) return;
 
     if (hasVec) {
-      const zs = V.form.soft[i], zp = V.form.primitive[i], za = V.form.angular[i];
-      const f = fw.soft * zs + fw.primitive * zp + fw.angular * za - 0.5 * (fw.soft * za + fw.angular * zs);
-      s += 0.8 * f;
+      if (formOn) {
+        const zs = V.form.soft[i], zp = V.form.primitive[i], za = V.form.angular[i];
+        // Narrow: drop images that read clearly as the opposite shape.
+        if (fw.soft > 0.3 && za - zs > 0.6) return;
+        if (fw.angular > 0.3 && zs - za > 0.6) return;
+        if (fw.primitive > 0.7 && zp < -0.75) return;
+        const f = fw.soft * zs + fw.primitive * zp + fw.angular * za - 0.5 * (fw.soft * za + fw.angular * zs);
+        s += 1.4 * f;
+      }
       s += 0.6 * Math.min(0, V.quality[i]);
     } else {
       s -= 1; // no vector yet: keep but rank lower

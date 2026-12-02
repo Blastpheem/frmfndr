@@ -48,7 +48,8 @@ const FORM_ZONES = [
   { max: 101, name: 'angular' },
 ];
 export const formZone = (v) => FORM_ZONES.find((z) => v < z.max);
-export const formWeights = (v) => ({
+// v === null means "any form": the slider is switched off.
+export const formWeights = (v) => (v === null || v === undefined ? { soft: 0, primitive: 0, angular: 0 } : {
   soft: Math.max(0, (50 - v) / 50),
   primitive: Math.max(0, 1 - Math.abs(v - 50) / 50),
   angular: Math.max(0, (v - 50) / 50),

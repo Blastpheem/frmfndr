@@ -26,6 +26,6 @@ export const saved = {
 };
 
 export const lastState = {
-  get: () => read('state2', null),
-  set: (s) => write('state2', s),
+  get: () => read('state3', null),
+  set: (s) => write('state3', s),
 };

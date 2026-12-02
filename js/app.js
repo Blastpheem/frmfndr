@@ -13,7 +13,7 @@ const state = {
   text: '',
   aesthetics: [],
   group: 'all',
-  form: 50,
+  form: null, // null = any form (slider off)
   like: null,
 };
 let library = null;
@@ -60,14 +60,14 @@ function restoreState() {
     state.text = p.get('q') || '';
     state.aesthetics = (p.get('a') || '').split(',').filter((id) => AESTHETICS.some((a) => a.id === id));
     state.group = p.get('c') || 'all';
-    state.form = clamp(+p.get('f') || 50, 0, 100);
+    state.form = p.has('f') && p.get('f') !== '' ? clamp(+p.get('f'), 0, 100) : null;
     state.like = p.get('like') || null;
   } else {
     const prev = lastState.get();
     if (prev) Object.assign(state, prev);
   }
   $('#q').value = state.text;
-  $('#shape').value = state.form;
+  $('#shape').value = state.form ?? 50;
 }
 
 function persistState() {
@@ -76,7 +76,7 @@ function persistState() {
   if (state.text) p.set('q', state.text);
   if (state.aesthetics.length) p.set('a', state.aesthetics.join(','));
   if (state.group !== 'all') p.set('c', state.group);
-  p.set('f', state.form);
+  if (state.form !== null) p.set('f', state.form);
   if (state.like) p.set('like', state.like);
   history.replaceState(null, '', `${location.pathname}?${p}${location.hash}`);
 }
@@ -147,7 +147,7 @@ function runSearch() {
   const chipLabels = AESTHETICS.filter((a) => state.aesthetics.includes(a.id)).map((a) => a.label);
   const where = state.group !== 'all' ? ` in <em>${esc(groupLabel || state.group)}</em>` : '';
   const chipsTxt = chipLabels.length ? ` <span class="note">· ${esc(chipLabels.join(' + '))}</span>` : '';
-  const formTxt = ` <span class="note">· leaning ${esc(formZone(state.form).name)}</span>`;
+  const formTxt = state.form === null ? '' : ` <span class="note">· leaning ${esc(formZone(state.form).name)}</span>`;
 
   let lead = '';
   if (library && library.items.length && state.like) {
@@ -367,22 +367,35 @@ function showSkeletons(grid, n) {
 /* ---------------------------------------------------------------- slider */
 function bindSlider() {
   const range = $('#shape');
-  const update = () => {
-    state.form = +range.value;
-    $('#morphPath').setAttribute('d', morphPath(state.form));
-    const z = formZone(state.form);
-    $('#shapeTerm').textContent = z.name;
-    range.setAttribute('aria-valuetext', z.name);
-    const ticks = $$('.shaper__ticks button');
-    const nearest = state.form < 25 ? 0 : state.form > 75 ? 2 : 1;
-    ticks.forEach((t, i) => t.classList.toggle('near', i === nearest));
+  const any = $('#formAny');
+  const render = () => {
+    const off = state.form === null;
+    const v = off ? 50 : state.form;
+    $('#morphPath').setAttribute('d', morphPath(v));
+    $('.shaper').classList.toggle('is-off', off);
+    const name = off ? 'any form' : formZone(v).name;
+    $('#shapeTerm').textContent = name;
+    range.setAttribute('aria-valuetext', name);
+    any.setAttribute('aria-pressed', off);
+    const nearest = off ? -1 : v < 25 ? 0 : v > 75 ? 2 : 1;
+    $$('.shaper__ticks button').forEach((t, i) => t.classList.toggle('near', i === nearest));
   };
-  range.addEventListener('input', update);
+  const fromRange = () => { state.form = +range.value; render(); };
+  range.addEventListener('input', fromRange);
   range.addEventListener('change', () => debouncedSearch(150));
   $$('.shaper__ticks button').forEach((b) => {
-    b.onclick = () => { animateRange(range, +b.dataset.snap, update); };
+    b.onclick = () => {
+      if (+range.value === +b.dataset.snap) { fromRange(); debouncedSearch(50); }
+      else animateRange(range, +b.dataset.snap, fromRange);
+    };
   });
-  update();
+  any.onclick = () => {
+    if (state.form === null) return;
+    state.form = null;
+    render();
+    debouncedSearch(50);
+  };
+  render();
 }
 
 function animateRange(range, to, onStep) {
