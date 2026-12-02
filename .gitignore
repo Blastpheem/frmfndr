@@ -3,3 +3,7 @@ node_modules/
 .tmp/
 state/
 _site/
+# the library is published with the site, not stored in git
+data/index.json
+data/vectors.*
+data/anchors.json

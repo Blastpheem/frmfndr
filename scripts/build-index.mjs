@@ -153,10 +153,12 @@ async function crawlBlog(blog, group, depth, known, have = 0) {
     }
     offset += posts.length;
     if (items.length + have >= depth) break;
-    if (hitKnown) {
-      if (backfilled || have >= depth) break;
+    if (hitKnown && !backfilled) {
+      // Caught up with new posts. Keep going into the archive only if the blog is under depth;
+      // from here on, known posts are simply skipped rather than ending the crawl.
+      if (have >= depth) break;
       backfilled = true;
-      offset = Math.max(offset, have); // skip what we already have
+      offset = Math.max(offset, have);
     }
     await sleep(250);
   }
