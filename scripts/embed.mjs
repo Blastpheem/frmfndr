@@ -56,7 +56,9 @@ async function loadImage(url) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 20_000);
   try {
-    const res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'frmfndr-embed/1.0' } });
+    const headers = { 'User-Agent': 'frmfndr-embed/1.0 (https://github.com/Blastpheem/frmfndr)' };
+    if (/artic\.edu/.test(url)) headers['AIC-User-Agent'] = 'frmfndr (https://github.com/Blastpheem/frmfndr)';
+    const res = await fetch(url, { signal: ctrl.signal, headers });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const blob = await res.blob();
     return await RawImage.fromBlob(blob);
@@ -86,7 +88,12 @@ async function main() {
       prevIds = meta.ids;
       const raw = await readFile(DATA('vectors.bin'));
       prevBuf = new Int8Array(raw.buffer, raw.byteOffset, raw.byteLength).slice();
-      prevFailed = meta.failed || {};
+      // Refused images are retried after a week (entries are "message|ISO date").
+      const now = Date.now();
+      prevFailed = Object.fromEntries(Object.entries(meta.failed || {}).filter(([, v]) => {
+        const at = Date.parse(String(v).split('|')[1] || '');
+        return at && now - at < 7 * 864e5;
+      }));
     }
   } catch { /* first run */ }
   const prevRow = new Map(prevIds.map((id, r) => [id, r]));
@@ -124,7 +131,7 @@ async function main() {
       const chunk = todo.slice(b, b + BATCH * 4);
       const imgs = await mapLimit(chunk, CONCURRENCY, async (it) => {
         try { return await loadImage(it.img); }
-        catch (e) { try { return await loadImage(it.full); } catch { if (/HTTP 4\d\d/.test(e.message)) failed[it.id] = e.message; else transient++; return null; } }
+        catch (e) { try { return await loadImage(it.full); } catch { if (/HTTP 4\d\d/.test(e.message)) failed[it.id] = `${e.message}|${new Date().toISOString()}`; else transient++; return null; } }
       });
       const ok = chunk.map((it, i) => [it, imgs[i]]).filter(([, im]) => im);
       for (let s = 0; s < ok.length; s += BATCH) {
