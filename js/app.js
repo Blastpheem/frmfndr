@@ -1,7 +1,8 @@
 import { morphPath } from './shape.js';
 import { AESTHETICS, DEFAULT_GROUPS, formZone } from './vocab.js';
 import { openverse } from './sources.js';
-import { loadLibrary, search } from './library.js';
+import { loadLibrary, search, searchVisual, similar, tokens } from './library.js';
+import { loadVectors, loadTextModel, textScores } from './visual.js';
 import { settings, saved, lastState } from './store.js';
 import { Masonry } from './masonry.js';
 
@@ -13,9 +14,12 @@ const state = {
   aesthetics: [],
   group: 'all',
   form: 50,
+  like: null,
 };
 let library = null;
 let libraryError = '';
+let visualError = '';
+let textModelFailed = false;
 const PAGE = 40;
 
 // Running search session
@@ -34,12 +38,20 @@ function init() {
   bindRouting();
   bindInstall();
   bindScroll();
+  bindRanking();
   updateSavedCount();
   registerSW();
   loadLibrary()
     .then((l) => { library = l; })
     .catch((e) => { libraryError = e.message; })
-    .finally(() => { renderGroups(); runSearch(); });
+    .finally(() => {
+      renderGroups();
+      runSearch();
+      if (!library?.items.length) return;
+      loadVectors(library)
+        .then(() => { renderRanking(); if (!session || session.shown <= PAGE) runSearch(); })
+        .catch((e) => { visualError = e.message; renderRanking(); });
+    });
 }
 
 function restoreState() {
@@ -49,6 +61,7 @@ function restoreState() {
     state.aesthetics = (p.get('a') || '').split(',').filter((id) => AESTHETICS.some((a) => a.id === id));
     state.group = p.get('c') || 'all';
     state.form = clamp(+p.get('f') || 50, 0, 100);
+    state.like = p.get('like') || null;
   } else {
     const prev = lastState.get();
     if (prev) Object.assign(state, prev);
@@ -64,6 +77,7 @@ function persistState() {
   if (state.aesthetics.length) p.set('a', state.aesthetics.join(','));
   if (state.group !== 'all') p.set('c', state.group);
   p.set('f', state.form);
+  if (state.like) p.set('like', state.like);
   history.replaceState(null, '', `${location.pathname}?${p}${location.hash}`);
 }
 
@@ -107,6 +121,7 @@ function bindSearch() {
   $('#searchForm').addEventListener('submit', (e) => {
     e.preventDefault();
     clearTimeout(debounceT);
+    state.like = null;
     state.text = $('#q').value;
     $('#q').blur();
     runSearch();
@@ -116,6 +131,7 @@ function bindSearch() {
 let debounceT;
 function debouncedSearch(ms = 350) {
   clearTimeout(debounceT);
+  state.like = null;
   debounceT = setTimeout(() => { state.text = $('#q').value; runSearch(); }, ms);
 }
 
@@ -134,14 +150,40 @@ function runSearch() {
   const formTxt = ` <span class="note">· leaning ${esc(formZone(state.form).name)}</span>`;
 
   let lead = '';
-  if (library && library.items.length) {
-    const { results, words } = search(library, state);
+  if (library && library.items.length && state.like) {
+    const { results, source, ranking } = similar(library, state.like, state.group);
+    me.cards = results.map(toCard);
+    const title = source ? (source.t || source.b) : 'that image';
+    lead = `${me.cards.length.toLocaleString()} forms that ${ranking === 'visual' ? 'look like' : 'share tags with'} <em>${esc(clip(title, 60))}</em>${where} <button type="button" class="linkbtn" data-clear-like>Clear</button>`;
+  } else if (library && library.items.length) {
+    const visual = useVisual();
+    const hasText = tokens(state.text).length > 0;
+    let zText = null, pending = false;
+    if (visual && hasText && !textModelFailed) {
+      zText = library.visual.textCache.get(state.text.trim().toLowerCase()) || null;
+      pending = !zText;
+    }
+    const { results, words, ranking } = visual ? searchVisual(library, state, zText) : search(library, state);
     me.cards = results.map(toCard);
     const n = me.cards.length;
     const what = words.length ? ` for <em>${esc(state.text.trim())}</em>` : '';
     lead = n
       ? `${n.toLocaleString()} forms${what}${where}${chipsTxt}${formTxt}`
       : `No library matches${what}${where}${chipsTxt}. Try fewer words, another category${s.openWeb ? '' : ', or turn on open-web search in settings'}.`;
+    lead += ` <span class="note">· ${ranking === 'visual' ? (zText || !hasText ? 'ranked visually' : 'chips and shape ranked visually, words by keyword') : 'ranked by keywords'}</span>`;
+    if (pending) {
+      lead += ' <span class="note" id="modelNote">· loading visual search…</span>';
+      textScores(library.visual, state.text, (pct) => {
+        const el = document.getElementById('modelNote');
+        if (el && session === me) el.textContent = pct < 100 ? `· loading visual search model ${pct}% (first time only)` : '· ranking visually…';
+      }).then(() => { if (session === me) runSearch(); })
+        .catch((e) => {
+          textModelFailed = true;
+          console.warn('Visual text model failed', e);
+          const el = document.getElementById('modelNote');
+          if (el && session === me) el.textContent = '· visual text search unavailable, using keywords';
+        });
+    }
     lead += ` <span class="note">· ${library.sources} curated sources, updated ${esc(timeAgo(library.built))}</span>`;
   } else if (libraryError || (library && !library.items.length)) {
     lead = libraryError
@@ -192,6 +234,41 @@ function maybeLoadMore() {
     if (r.top < innerHeight + 600 && !$('#view-search').hidden) loadMore();
   });
 }
+
+function useVisual() {
+  return !!library?.visual && settings.get().ranking !== 'keyword';
+}
+
+function renderRanking() {
+  const seg = $('#rankSeg');
+  const has = !!library?.visual;
+  seg.hidden = false;
+  const mode = has && settings.get().ranking !== 'keyword' ? 'visual' : 'keyword';
+  $$('button', seg).forEach((b) => {
+    b.setAttribute('aria-pressed', b.dataset.rank === mode);
+    if (b.dataset.rank === 'visual') {
+      b.disabled = !has;
+      b.title = has ? `Rank by how images look (${library.visual.covered.toLocaleString()} of ${library.items.length.toLocaleString()} images analysed)` : `Visual index not available yet${visualError ? ` (${visualError})` : ''}`;
+    }
+  });
+}
+
+function bindRanking() {
+  $$('#rankSeg button').forEach((b) => {
+    b.onclick = () => {
+      settings.set({ ...settings.get(), ranking: b.dataset.rank });
+      renderRanking();
+      runSearch();
+    };
+  });
+  $('#status').addEventListener('click', (e) => {
+    if (e.target.closest('[data-clear-like]')) { state.like = null; runSearch(); }
+  });
+  // Start fetching the text model as soon as someone heads for the search box.
+  $('#q').addEventListener('focus', () => { if (useVisual() && !textModelFailed) loadTextModel().catch(() => {}); }, { once: true });
+}
+
+function clip(t, n) { return t.length > n ? t.slice(0, n - 1) + '…' : t; }
 
 // Library item -> card
 function toCard(it) {
@@ -337,10 +414,17 @@ function bindLightbox() {
     refreshCardSaves();
   };
   $('#lbSimilar').onclick = () => {
-    const words = lbItem.tags.length ? lbItem.tags.slice(0, 2).join(' ') : lbItem.title.split(/\s+/).slice(0, 3).join(' ');
-    $('#q').value = words;
-    state.text = words;
     lb.close();
+    if (library?.items.some((x) => x.id === lbItem.id)) {
+      state.like = lbItem.id;
+      state.text = '';
+      $('#q').value = '';
+    } else {
+      const words = lbItem.tags.length ? lbItem.tags.slice(0, 2).join(' ') : lbItem.title.split(/\s+/).slice(0, 3).join(' ');
+      $('#q').value = words;
+      state.text = words;
+      state.like = null;
+    }
     go('search');
     window.scrollTo({ top: $('.results').offsetTop - 80, behavior: 'smooth' });
     runSearch();
@@ -369,7 +453,7 @@ function openLightbox(item, n) {
   $('#lbSave').classList.toggle('is-on', on);
   $('#lbTags').replaceChildren(...item.tags.slice(0, 8).map((t) => {
     const b = el('button', { className: 'chip', type: 'button', textContent: t });
-    b.onclick = () => { $('#q').value = t; state.text = t; $('#lightbox').close(); go('search'); runSearch(); };
+    b.onclick = () => { $('#q').value = t; state.text = t; state.like = null; $('#lightbox').close(); go('search'); runSearch(); };
     return b;
   }));
   $('#lightbox').showModal();

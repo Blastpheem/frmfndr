@@ -14,7 +14,8 @@ data/sources.json  ──►  GitHub Action (daily)  ──►  data/index.json 
 
 - **Curated, predictable:** results come only from the sources you list in `data/sources.json`. You get no random web images.
 - **Fast:** the whole library loads once and is searched locally. Searching never calls an API, and no keys are exposed in the browser.
-- **Ranking:** posts are matched against their tags and captions. Words you type must match. Aesthetic chips narrow and boost results. The form slider boosts posts tagged with soft/organic, primitive or angular vocabulary (see `js/vocab.js`).
+- **Visual ranking (default):** the daily job runs every image through CLIP (an image-and-text model) and stores a visual fingerprint per image. Searches rank by how images *look*: your typed description, the aesthetic chips and the form slider are each compared with every image, and memes, screenshots and selfies are pushed down. *More like this* finds visually similar images. Free-text queries load CLIP's text half in the browser (~65 MB, once, cached).
+- **Keyword ranking:** the *Keyword* switch above the results ranks by tags and captions instead, which is useful for comparing the two.
 - **Optional open web:** Settings → *Also search the open web* adds Openverse results after the library.
 
 ## One-time setup
@@ -59,6 +60,7 @@ Blogs checked in Dec 2026: of the originally proposed list, `design-is-fine`, `i
 ```bash
 python3 -m http.server 8080            # app at http://localhost:8080
 TUMBLR_API_KEY=xxx node scripts/build-index.mjs   # rebuild the library locally (Node 18+)
+npm ci --onnxruntime-node-install-cuda=skip && node scripts/embed.mjs   # add visual fingerprints
 ```
 
 ## Structure
@@ -74,6 +76,10 @@ js/shape.js · js/masonry.js      slider outline morph · masonry layout
 js/store.js                      localStorage helpers
 data/sources.json                curated sources (edit me)
 data/index.json                  the library (generated)
+data/vectors.bin · vectors.json  CLIP image fingerprints (generated)
+data/anchors.json                CLIP text fingerprints for chips, slider, quality filter (generated)
+scripts/embed.mjs                fingerprint builder (runs after build-index)
+js/visual.js                     visual ranking + in-browser CLIP text model
 scripts/build-index.mjs          library builder
 .github/workflows/refresh-library.yml   daily refresh
 sw.js · manifest.webmanifest · icons/   installable app (PWA)

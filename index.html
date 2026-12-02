@@ -74,6 +74,10 @@
       <div class="results__head">
         <span class="label">/Results</span>
         <p id="status" class="status" aria-live="polite">Pick an aesthetic or describe a form to start.</p>
+        <div class="seg" id="rankSeg" role="group" aria-label="Ranking" hidden>
+          <button type="button" data-rank="visual" aria-pressed="false">Visual</button>
+          <button type="button" data-rank="keyword" aria-pressed="false">Keyword</button>
+        </div>
       </div>
       <div class="masonry" id="grid"></div>
       <div id="sentinel" class="sentinel"></div>
