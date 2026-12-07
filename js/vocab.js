@@ -25,7 +25,7 @@ export const AESTHETICS = [
     vis: ['an intricate algorithmically generated form', 'a topology optimized structure that looks like bone', 'generative art made of thousands of lines', 'a procedurally generated 3D pattern'],
     neg: ['a hand drawn sketch', 'a simple geometric logo', 'a photo of a plain object'] },
   { id: 'glossy', label: 'Glossy', q: 'glossy',
-    labels: ['glossy', 'high gloss', 'high-gloss', 'gloss', 'glossy finish', 'gloss finish', 'gloss white', 'gloss black', 'glossy plastic', 'lacquered', 'patent leather', 'piano black', 'gloss lacquer', 'high shine'], maxShare: 0.015,
+    labels: ['glossy', 'high gloss', 'high-gloss', 'gloss', 'glossy finish', 'gloss finish', 'gloss white', 'gloss black', 'glossy plastic', 'lacquered', 'patent leather', 'piano black', 'gloss lacquer', 'high shine'], maxShare: 0.01,
     vis: ['a modern high-gloss plastic product shining under studio light', 'a glossy lacquered contemporary object with sharp bright reflections', 'a shiny wet-look candy-colored surface with mirror-like highlights', 'a glossy car body or product render'],
     neg: ['a matte object with no reflections', 'a rough textured surface', 'a soft fabric object', 'an antique ornate decorative object', 'a traditional glazed ceramic bowl or vase'] },
   { id: 'techy', label: 'Techy', q: 'futuristic gadget',
