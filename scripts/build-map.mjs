@@ -23,6 +23,9 @@ import { join } from 'node:path';
 import { Matrix, EigenvalueDecomposition } from 'ml-matrix';
 import { tokens } from '../js/library.js';
 import { AESTHETICS, FORM_SETS } from '../js/vocab.js';
+import { clipSafety, loadLists, verdict, RULES } from './moderation.mjs';
+import { fileURLToPath } from 'node:url';
+import { dirname } from 'node:path';
 
 const STATE = process.argv[2] || 'data';
 const OUT = process.argv[3] || '_site/data';
@@ -34,8 +37,6 @@ const log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(1)}s]`,
 
 /* ------------------------------------------------------------------ load */
 const index = JSON.parse(await readFile(join(STATE, 'index.json'), 'utf8'));
-const items = index.items || [];
-const N = items.length;
 let vmeta = { ids: [] }, vbuf = new Int8Array(0), anchors = null;
 try {
   vmeta = JSON.parse(await readFile(join(STATE, 'vectors.json'), 'utf8'));
@@ -44,6 +45,51 @@ try {
   anchors = JSON.parse(await readFile(join(STATE, 'anchors.json'), 'utf8'));
 } catch { log('No vectors yet — building a keyword-only map.'); }
 const rowOf = new Map(vmeta.ids.map((id, r) => [id, r]));
+
+/* ------------------------------------------------------------ moderation */
+// Items that aren't work-appropriate never enter the map (they stay in the state, so the
+// decision can be reversed with data/moderation.json 'allow').
+const all = index.items || [];
+const lists = await loadLists(join(dirname(fileURLToPath(import.meta.url)), '..'));
+let modScores = {};
+try { modScores = JSON.parse(await readFile(join(STATE, 'moderation.json'), 'utf8')).scores || {}; } catch { /* none yet */ }
+const unit = (id) => {
+  const r = rowOf.get(id);
+  if (r === undefined) return null;
+  const v = vbuf.subarray(r * 512, r * 512 + 512);
+  let n = 0; for (const x of v) n += x * x; n = Math.sqrt(n) || 1;
+  return Float32Array.from(v, (x) => x / n);
+};
+const safetyZ = anchors?.safety
+  ? clipSafety(all.length, (i) => unit(all[i].id), { sexual: anchors.safety.sexual.map((a) => Float32Array.from(a)), graphic: anchors.safety.graphic.map((a) => Float32Array.from(a)), safe: anchors.safety.safe.map((a) => Float32Array.from(a)) })
+  : { sexual: new Float32Array(all.length), graphic: new Float32Array(all.length) };
+const removed = [];
+const items = all.filter((it, i) => {
+  const why = verdict(it, { sexualZ: safetyZ.sexual[i] || 0, graphicZ: safetyZ.graphic[i] || 0, p: modScores[it.id]?.[0], lists });
+  if (why) removed.push({ it, why, sz: safetyZ.sexual[i], gz: safetyZ.graphic[i], p: modScores[it.id]?.[0] });
+  return !why;
+});
+const N = items.length;
+{
+  const by = {};
+  for (const r of removed) by[r.why] = (by[r.why] || 0) + 1;
+  log(`Moderation: ${removed.length} of ${all.length} items left out ${JSON.stringify(by)}; ${Object.keys(modScores).length} checked by the classifier. Rules ${JSON.stringify(RULES)}`);
+  if (process.env.MODERATION_REPORT) {
+    for (const why of Object.keys(by)) {
+      const list = removed.filter((r) => r.why === why).sort((a, b) => (b.p ?? 0) - (a.p ?? 0) || b.sz - a.sz);
+      log(`  — ${why} (${list.length}):`);
+      for (const r of list.slice(0, +process.env.MODERATION_REPORT)) log(`    ${r.it.id.padEnd(22)} ${String(r.it.b).slice(0, 22).padEnd(22)} p=${r.p ?? '-'} sexZ=${(r.sz ?? 0).toFixed(1)} gfxZ=${(r.gz ?? 0).toFixed(1)} | ${String(r.it.t || r.it.x || '').slice(0, 60)}`);
+    }
+    // Near misses: highest scores that stayed in
+    const kept = all.map((it, i) => ({ it, i })).filter(({ it }) => !removed.some((r) => r.it === it));
+    const near = kept.filter(({ it }) => modScores[it.id]).sort((a, b) => modScores[b.it.id][0] - modScores[a.it.id][0]).slice(0, 25);
+    log('  — kept, highest classifier scores:');
+    for (const { it, i } of near) log(`    ${it.id.padEnd(22)} ${String(it.b).slice(0, 22).padEnd(22)} p=${modScores[it.id][0]} sexZ=${safetyZ.sexual[i].toFixed(1)} | ${String(it.t || it.x || '').slice(0, 60)}`);
+    const nearG = kept.filter(({ i }) => !Number.isNaN(safetyZ.graphic[i])).sort((a, b) => safetyZ.graphic[b.i] - safetyZ.graphic[a.i]).slice(0, 15);
+    log('  — kept, highest graphic scores:');
+    for (const { it, i } of nearG) log(`    ${it.id.padEnd(22)} ${String(it.b).slice(0, 22).padEnd(22)} gfxZ=${safetyZ.graphic[i].toFixed(1)} | ${String(it.t || it.x || '').slice(0, 60)}`);
+  }
+}
 
 // Unit-length float vectors for items that have one
 const X = new Float32Array(N * D);
@@ -276,11 +322,12 @@ const meta = {
   template: anchors?.template || 'a photo of {q}',
   model: anchors?.model || null,
   catalogs: index.catalogs || {},
+  removed: removed.length,
 };
 await writeFile(join(OUT, 'map/meta.json'), JSON.stringify(meta));
 
 // Full state for the next incremental run
-for (const f of ['index.json', 'vectors.json', 'vectors.bin', 'anchors.json']) {
+for (const f of ['index.json', 'vectors.json', 'vectors.bin', 'anchors.json', 'moderation.json']) {
   try { await copyFile(join(STATE, f), join(OUT, 'build', f)); } catch { /* not built yet */ }
 }
 

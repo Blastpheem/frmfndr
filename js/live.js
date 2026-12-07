@@ -1,6 +1,11 @@
 // Live long-tail search: asks open catalogs at search time for things the library doesn't hold.
 // Results are appended below the library results (never mixed into what's on screen).
 // All sources here are free and need no key; each failure is silent.
+// Live results can't be checked visually, so anything with a risky word in its title, caption,
+// tags or Commons categories is dropped, and explicit queries skip live search altogether.
+import { textRisk } from './safety.js';
+
+const SAFE_SEARCH = '-nude -naked -nudity -erotic -sex -sexy -nsfw -lingerie -topless -porn';
 
 const FLAT = /\b(drawing|drawings|designs? for|study|studies|mural|plates?|illustrations?|print|prints|etching|engraving|lithograph|photograph|negative|poster|book|page|textile|wallpaper|sketch|watercolou?r|painting|manuscript|stamp|coin|medal|map|diagram|chart|logo|icon|screenshot)\b/i;
 const strip = (h = '') => String(h).replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#039;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
@@ -25,8 +30,8 @@ async function commons(q, signal) {
   const u = new URL('https://commons.wikimedia.org/w/api.php');
   Object.entries({
     action: 'query', format: 'json', origin: '*', generator: 'search', gsrnamespace: '6',
-    gsrsearch: `${q} filetype:bitmap`, gsrlimit: '30', prop: 'imageinfo',
-    iiprop: 'url|size|extmetadata', iiurlwidth: '500', iiextmetadatafilter: 'Artist|LicenseShortName|ImageDescription',
+    gsrsearch: `${q} filetype:bitmap ${SAFE_SEARCH}`, gsrlimit: '30', prop: 'imageinfo',
+    iiprop: 'url|size|extmetadata', iiurlwidth: '500', iiextmetadatafilter: 'Artist|LicenseShortName|ImageDescription|Categories',
   }).forEach(([k, v]) => u.searchParams.set(k, v));
   const d = await json(u, signal);
   return Object.values(d.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0)).map((p) => {
@@ -35,6 +40,7 @@ async function commons(q, signal) {
     const title = p.title.replace(/^File:/, '').replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ');
     if (FLAT.test(title)) return null;
     const md = ii.extmetadata || {};
+    if (textRisk(title, strip(md.ImageDescription?.value), md.Categories?.value)) return null;
     return card({
       id: 'commons:' + p.pageid, thumb: ii.thumburl, full: ii.thumburl, w: ii.thumbwidth, h: ii.thumbheight,
       title: clip(title, 120), caption: clip(strip(md.ImageDescription?.value), 200), page: ii.descriptionurl,
@@ -94,7 +100,8 @@ async function openverse(q, signal) {
  * Search the live sources in parallel. `known(id)` filters out things already in the library.
  * Returns interleaved cards (one from each source in turn) so no single source dominates.
  */
-export async function liveSearch(q, { signal, openWeb = false, known = () => false } = {}) {
+export async function liveSearch(q, { signal, openWeb = false, known = () => false, hidden = () => false } = {}) {
+  if (textRisk(q)) return [];
   const sources = [commons, aic, met, ...(openWeb ? [openverse] : [])];
   const lists = await Promise.all(sources.map((f) => f(q, signal).catch(() => [])));
   if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
@@ -104,7 +111,8 @@ export async function liveSearch(q, { signal, openWeb = false, known = () => fal
   for (let i = 0; i < max; i++) {
     for (const l of lists) {
       const c = l[i];
-      if (!c || known(c.id) || seen.has(c.thumb)) continue;
+      if (!c || known(c.id) || hidden(c.id) || seen.has(c.thumb)) continue;
+      if (textRisk(c.title, c.caption, c.tags, c.creator)) continue;
       seen.add(c.thumb);
       out.push(c);
     }

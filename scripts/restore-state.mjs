@@ -9,6 +9,7 @@ import { join } from 'node:path';
 const OUT = process.argv[2] || 'state';
 const SITE = (process.argv[3] || process.env.FRMFNDR_SITE || 'https://blastpheem.github.io/frmfndr').replace(/\/$/, '');
 const FILES = ['index.json', 'vectors.json', 'vectors.bin', 'anchors.json'];
+const OPTIONAL = ['moderation.json']; // may not exist yet
 await mkdir(OUT, { recursive: true });
 
 let from = 'site';
@@ -19,6 +20,12 @@ for (const f of FILES) {
   if (res.status === 404) { from = 'repo'; break; }
   if (!res.ok) { console.error(`${url} → ${res.status}. Stopping so the library isn't rebuilt from scratch by accident.`); process.exit(1); }
   await writeFile(join(OUT, f), Buffer.from(await res.arrayBuffer()));
+}
+if (from === 'site') {
+  for (const f of OPTIONAL) {
+    const r = await fetch(`${SITE}/data/build/${f}?t=${Date.now()}`).catch(() => null);
+    if (r?.ok) await writeFile(join(OUT, f), Buffer.from(await r.arrayBuffer()));
+  }
 }
 if (from === 'repo') {
   let n = 0;

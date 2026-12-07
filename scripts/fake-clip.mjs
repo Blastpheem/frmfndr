@@ -17,10 +17,21 @@ export function fakeModels() {
       return { text_embeds: wrap(out, texts.length) };
     } },
     AutoProcessor: { from_pretrained: async () => async (imgs) => ({ imgs: Array.isArray(imgs) ? imgs : [imgs] }) },
+    AutoModelForImageClassification: fakeClassifier(),
     CLIPVisionModelWithProjection: { from_pretrained: async () => async ({ imgs }) => {
       const out = new Float32Array(imgs.length * DIM);
       imgs.forEach((im, i) => { const v = new Float32Array(DIM); const d = im.data; for (let k = 0; k < d.length; k += 97) v[(k + d[k]) % DIM] += d[k] / 255; out.set(v, i * DIM); });
       return { image_embeds: wrap(out, imgs.length) };
     } },
+  };
+}
+// Fake NSFW classifier for offline tests: "unsafe" when the image's first pixel is very dark.
+export function fakeClassifier() {
+  return {
+    from_pretrained: async () => Object.assign(async ({ imgs }) => {
+      const data = new Float32Array(imgs.length * 2);
+      imgs.forEach((im, i) => { const dark = im.data[0] < 60; data[i * 2] = dark ? 3 : -3; data[i * 2 + 1] = dark ? -3 : 3; });
+      return { logits: { data, dims: [imgs.length, 2] } };
+    }, { config: { id2label: { 0: 'nsfw', 1: 'sfw' } } }),
   };
 }

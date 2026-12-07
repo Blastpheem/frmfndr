@@ -4,7 +4,7 @@ import { tokens } from './library.js';
 import { loadTextModel } from './visual.js';
 import { loadMap, rank, lookAlike, getDetails, indexOfId, hasVec, textQuery, cachedTextQuery } from './map.js';
 import { liveSearch } from './live.js';
-import { settings, saved, lastState } from './store.js';
+import { settings, saved, hidden, lastState } from './store.js';
 import { Masonry } from './masonry.js';
 import { organic } from './organic.js';
 
@@ -158,7 +158,7 @@ async function runSearch() {
     const order = likeIdx >= 0 ? await lookAlike(M, likeIdx, state.group) : null;
     if (session !== me) return;
     if (order) {
-      me.order = organic(Array.from(order), { sourceOf });
+      me.order = organic(dropHidden(Array.from(order)), { sourceOf });
       const [seed] = await getDetails(M, [likeIdx]);
       lead = `${me.order.length.toLocaleString()} forms that look like <em>${esc(clip(seed?.t || 'that image', 60))}</em>${where} <button type="button" class="linkbtn" data-clear-like>Clear</button>`;
     } else {
@@ -169,7 +169,7 @@ async function runSearch() {
       if (visual && hasText && !textModelFailed) { Q = cachedTextQuery(M, state.text); pending = !Q; }
       const r = await rank(M, state, { visual, Q });
       if (session !== me) return;
-      me.order = organic(Array.from(r.order), { sourceOf });
+      me.order = organic(dropHidden(Array.from(r.order)), { sourceOf });
       const n = me.order.length;
       const what = r.words.length ? ` for <em>${esc(state.text.trim())}</em>` : '';
       lead = n ? `${n.toLocaleString()} forms${what}${where}${chipsTxt}${formTxt}` : `No library matches${what}${where}${chipsTxt}. Try fewer words or another category.`;
@@ -207,7 +207,8 @@ async function runSearch() {
 function startLive(me, s) {
   const q = state.like ? '' : state.text.trim();
   if (!q || s.live === false) return;
-  liveSearch(q, { signal: me.ctrl.signal, openWeb: !!s.openWeb, known: (id) => indexOfId(M, id) >= 0 })
+  const hid = hidden.all();
+  liveSearch(q, { signal: me.ctrl.signal, openWeb: !!s.openWeb, known: (id) => indexOfId(M, id) >= 0, hidden: (id) => hid.has(id) })
     .then((cards) => {
       if (session !== me || !cards.length) return;
       me.tail.push(...cards);
@@ -250,6 +251,13 @@ function maybeLoadMore() {
     const r = $('#sentinel').getBoundingClientRect();
     if (r.top < innerHeight + 600 && !$('#view-search').hidden) loadMore();
   });
+}
+
+// Leave out images the person hid in this browser.
+function dropHidden(order) {
+  const hid = hidden.all();
+  if (!hid.size) return order;
+  return order.filter((i) => !hid.has(M.ids[i]));
 }
 
 function useVisual() {
@@ -463,6 +471,13 @@ function bindLightbox() {
     updateSavedCount();
     refreshCardSaves();
   };
+  $('#lbHide').onclick = () => {
+    hidden.add(lbItem.id);
+    document.querySelectorAll(`.card[data-id="${CSS.escape(lbItem.id)}"]`).forEach((n) => { gridM.remove(n); savedM.remove(n); });
+    gridM.relayout();
+    lb.close();
+    toast('Hidden. It won\'t show up again in this browser (Settings → Show hidden images to undo).');
+  };
   $('#lbSimilar').onclick = () => {
     lb.close();
     const li = M ? indexOfId(M, lbItem.id) : -1;
@@ -493,6 +508,7 @@ function openLightbox(item, n) {
     hi.src = item.full;
   }
   $('#lbNum').textContent = String(n).padStart(3, '0');
+  $('#lbId').textContent = item.id;
   $('#lbTitle').textContent = item.title;
   $('#lbCaption').textContent = item.caption && item.caption !== item.title ? item.caption : '';
   $('#lbCreator').replaceChildren(item.creatorUrl ? el('a', { href: item.creatorUrl, target: '_blank', rel: 'noopener', textContent: item.creator }) : item.creator);
@@ -556,9 +572,13 @@ function bindSettings() {
     const s = settings.get();
     f.openWeb.checked = !!s.openWeb;
     f.live.checked = s.live !== false;
+    const nh = hidden.all().size;
+    $('#unhide').hidden = !nh;
+    $('#unhide').textContent = `Show ${nh} hidden image${nh === 1 ? '' : 's'} again`;
     dlg.showModal();
   };
   dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  $('#unhide').onclick = () => { hidden.clear(); $('#unhide').hidden = true; toast('Hidden images will show again'); runSearch(); };
   dlg.addEventListener('close', () => {
     if (dlg.returnValue !== 'save') return;
     settings.set({ ...settings.get(), openWeb: f.openWeb.checked, live: f.live.checked });

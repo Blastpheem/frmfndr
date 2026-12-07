@@ -53,7 +53,7 @@ jobs:
           refresh=false
           if [ "${{ github.event_name }}" != "push" ]; then
             refresh=true
-          elif git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" 2>/dev/null | grep -qE '^(data/sources\.json|js/vocab\.js|scripts/)'; then
+          elif git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" 2>/dev/null | grep -qE '^(data/sources\.json|js/vocab\.js|js/safety\.js|scripts/)'; then
             refresh=true
           fi
           [ -f state/index.json ] || refresh=true
@@ -84,7 +84,9 @@ jobs:
           MODEL_CACHE: .model-cache
         run: node scripts/embed.mjs
 
-      - name: Build library map
+      - name: Build library map (leaves out anything not work-appropriate)
+        env:
+          MODERATION_REPORT: 60
         run: node scripts/build-map.mjs state _site/data
 
       - name: Assemble site

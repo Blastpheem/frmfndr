@@ -25,6 +25,14 @@ export const saved = {
   },
 };
 
+// Images the person hid ("Hide this image"), kept in this browser.
+export const hidden = {
+  all: () => new Set(read('hidden', [])),
+  has: (id) => read('hidden', []).includes(id),
+  add(id) { const l = read('hidden', []); if (!l.includes(id)) { l.push(id); write('hidden', l); } },
+  clear: () => write('hidden', []),
+};
+
 export const lastState = {
   get: () => read('state3', null),
   set: (s) => write('state3', s),

@@ -1,5 +1,5 @@
 // FRMFNDR service worker: app shell offline, recent thumbnails cached, API always live.
-const VERSION = 'frmfndr-v7';
+const VERSION = 'frmfndr-v8';
 const SHELL = `${VERSION}-shell`;
 const IMAGES = `${VERSION}-img`;
 const DATA = 'frmfndr-data'; // kept across app versions; old library versions are pruned by the app
@@ -20,6 +20,7 @@ const SHELL_FILES = [
   './js/organic.js',
   './js/map.js',
   './js/live.js',
+  './js/safety.js',
   './manifest.webmanifest',
   './icons/icon.svg',
   './icons/icon-192.png',

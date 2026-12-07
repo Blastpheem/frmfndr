@@ -19,8 +19,10 @@ import * as HF from '@huggingface/transformers';
 import { fakeModels } from './fake-clip.mjs';
 const { RawImage, env } = HF;
 // EMBED_FAKE=1 swaps CLIP for a tiny deterministic stand-in so the pipeline can be tested offline.
-const { AutoProcessor, AutoTokenizer, CLIPVisionModelWithProjection, CLIPTextModelWithProjection } = process.env.EMBED_FAKE ? fakeModels(HF) : HF;
+const { AutoProcessor, AutoTokenizer, CLIPVisionModelWithProjection, CLIPTextModelWithProjection, AutoModelForImageClassification } = process.env.EMBED_FAKE ? fakeModels(HF) : HF;
 import { AESTHETICS, FORM_VIS, QUALITY_VIS } from '../js/vocab.js';
+import { SAFETY_VIS } from '../js/safety.js';
+import { CLASSIFIER, clipSafety, needsCheck } from './moderation.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = (f) => join(process.env.FRMFNDR_STATE ? join(process.cwd(), process.env.FRMFNDR_STATE) : join(ROOT, 'data'), f);
@@ -143,6 +145,11 @@ async function main() {
   for (const [k, prompts] of Object.entries(FORM_VIS)) anchors.form[k] = round(mean(await embedTexts(prompts)));
   anchors.good = (await embedTexts(QUALITY_VIS.good)).map(round);
   anchors.junk = (await embedTexts(QUALITY_VIS.junk)).map(round);
+  anchors.safety = {
+    sexual: (await embedTexts(SAFETY_VIS.sexual)).map(round),
+    graphic: (await embedTexts(SAFETY_VIS.graphic)).map(round),
+    safe: (await embedTexts(SAFETY_VIS.safe)).map(round),
+  };
   await writeFile(DATA('anchors.json'), JSON.stringify(anchors));
   log(`Anchors: ${AESTHETICS.length} chips, 3 form, ${anchors.good.length} good, ${anchors.junk.length} junk.`);
 
@@ -202,6 +209,65 @@ async function main() {
   await writeFile(DATA('vectors.json'), JSON.stringify({ model: MODEL, dim: DIM, built: new Date().toISOString(), count: ids.length, ids, failed }));
   if (Object.keys(why).length) log('Images refused, by source:', JSON.stringify(why), 'e.g.', JSON.stringify(example));
   log(`Done: ${ids.length}/${items.length} items have vectors (${fresh.size} new, ${Object.keys(failed).length} images could not be loaded).`);
+
+  await moderate(items, ids, buf, anchors);
+}
+
+/* ------------------------------------------------------------- moderation */
+// CLIP picks out images that look like they could be unsafe; the NSFW classifier checks those.
+// Verdicts are kept in moderation.json (state) so each image is checked once.
+const MOD_MAX = +(process.env.MOD_MAX || 4000);
+const MOD_BUDGET_MS = +(process.env.MOD_TIME_BUDGET_MIN || 25) * 60_000;
+
+async function moderate(items, ids, buf, anchors) {
+  const t1 = Date.now();
+  let state = { model: CLASSIFIER, scores: {} };
+  try { const s = JSON.parse(await readFile(DATA('moderation.json'), 'utf8')); if (s.model === CLASSIFIER) state = s; } catch { /* first run */ }
+  const row = new Map(ids.map((id, r) => [id, r]));
+  const vecs = items.map((it) => {
+    const r = row.get(it.id);
+    if (r === undefined) return null;
+    const v = buf.subarray(r * DIM, (r + 1) * DIM);
+    let n = 0; for (const x of v) n += x * x; n = Math.sqrt(n) || 1;
+    return Float32Array.from(v, (x) => x / n);
+  });
+  const toF = (l) => l.map((a) => Float32Array.from(a));
+  const z = clipSafety(items.length, (i) => vecs[i], { sexual: toF(anchors.safety.sexual), graphic: toF(anchors.safety.graphic), safe: toF(anchors.safety.safe) });
+  const todo = items.map((it, i) => [it, i]).filter(([it, i]) => vecs[i] && state.scores[it.id] === undefined && needsCheck(it, z.sexual[i]))
+    .sort((a, b) => z.sexual[b[1]] - z.sexual[a[1]]).slice(0, MOD_MAX);
+  log(`Moderation: ${todo.length} images to check with the NSFW classifier (${Object.keys(state.scores).length} checked before).`);
+  if (todo.length) {
+    const processor = await AutoProcessor.from_pretrained(CLASSIFIER);
+    const model = await AutoModelForImageClassification.from_pretrained(CLASSIFIER, { dtype: 'fp32' });
+    const labels = model.config?.id2label || { 0: 'nsfw', 1: 'sfw' };
+    const nsfwIdx = +Object.keys(labels).find((k) => /nsfw/i.test(labels[k]));
+    let done = 0, flagged = 0;
+    for (let b = 0; b < todo.length; b += 32) {
+      if (Date.now() - t1 > MOD_BUDGET_MS) { log('Moderation time budget reached — the rest are checked next run (kept out until then if CLIP finds them suspicious).'); break; }
+      const chunk = todo.slice(b, b + 32);
+      const imgs = await mapLimit(chunk, CONCURRENCY, async ([it]) => { try { return await loadImage(it.img); } catch { return null; } });
+      for (let k = 0; k < chunk.length; k += 8) {
+        const part = chunk.slice(k, k + 8).map((c, j) => [c, imgs[k + j]]).filter(([, im]) => im);
+        if (!part.length) continue;
+        try {
+          const { logits } = await model(await processor(part.map(([, im]) => im)));
+          const C = logits.dims[1];
+          part.forEach(([[it]], j) => {
+            const row = Array.from(logits.data.slice(j * C, (j + 1) * C));
+            const mx = Math.max(...row); const ex = row.map((x) => Math.exp(x - mx)); const sum = ex.reduce((a, c) => a + c, 0);
+            const p = ex[nsfwIdx] / sum;
+            state.scores[it.id] = [Math.round(p * 1000) / 1000, new Date().toISOString().slice(0, 10)];
+            done++; if (p >= 0.5) flagged++;
+          });
+        } catch (e) { log('  classifier batch failed:', e.message); }
+      }
+      if ((b / 32) % 10 === 0) log(`  ${Math.min(b + 32, todo.length)}/${todo.length} checked (${flagged} flagged so far)`);
+    }
+    log(`Moderation: checked ${done}, flagged ${flagged} as NSFW.`);
+  }
+  const live = new Set(items.map((it) => it.id));
+  for (const id of Object.keys(state.scores)) if (!live.has(id)) delete state.scores[id];
+  await writeFile(DATA('moderation.json'), JSON.stringify(state));
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

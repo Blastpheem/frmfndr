@@ -1,0 +1,69 @@
+// Moderation helpers shared by embed.mjs (picks images for the NSFW classifier) and build-map.mjs
+// (decides what is left out of the library).
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { textRisk } from '../js/safety.js';
+
+export const CLASSIFIER = 'AdamCodd/vit-base-nsfw-detector';
+
+// Thresholds (z-scores are relative to the whole library; p is the classifier's NSFW probability)
+export const RULES = {
+  classifierBlock: 0.5,     // classifier says NSFW with p >= this → removed
+  checkAboveSexualZ: 1.5,   // CLIP "sexual" z above this → sent to the classifier
+  pendingBlockSexualZ: 2.5, // not classified yet and CLIP z above this → kept out until checked
+  graphicBlockZ: 3.5,       // CLIP "gore / violence / drugs" z above this → removed (no classifier for these)
+};
+
+const zscore = (a, mask) => {
+  let n = 0, m = 0, m2 = 0;
+  for (let i = 0; i < a.length; i++) if (mask[i]) { n++; const d = a[i] - m; m += d / n; m2 += d * (a[i] - m); }
+  const sd = Math.sqrt(m2 / Math.max(1, n - 1)) || 1;
+  return Float32Array.from(a, (x, i) => (mask[i] ? (x - m) / sd : NaN));
+};
+
+/**
+ * CLIP safety scores. `vec(i)` returns item i's unit 512-d vector (or null).
+ * Score = best match to an unsafe prompt minus best match to a safe prompt, z-scored.
+ */
+export function clipSafety(n, vec, safety) {
+  const has = new Uint8Array(n);
+  const best = (list) => {
+    const out = new Float32Array(n).fill(-1);
+    for (let i = 0; i < n; i++) {
+      const v = vec(i);
+      if (!v) continue;
+      has[i] = 1;
+      for (const a of list) { let s = 0; for (let k = 0; k < 512; k++) s += a[k] * v[k]; if (s > out[i]) out[i] = s; }
+    }
+    return out;
+  };
+  const safe = best(safety.safe), sexual = best(safety.sexual), graphic = best(safety.graphic);
+  return {
+    sexual: zscore(Float32Array.from(sexual, (x, i) => x - safe[i]), has),
+    graphic: zscore(Float32Array.from(graphic, (x, i) => x - safe[i]), has),
+  };
+}
+
+/** Manual lists from the repo: data/moderation.json { block: [ids], allow: [ids], blockSources: [names] } */
+export async function loadLists(root) {
+  try {
+    const d = JSON.parse(await readFile(join(root, 'data/moderation.json'), 'utf8'));
+    return { block: new Set(d.block || []), allow: new Set(d.allow || []), blockSources: new Set((d.blockSources || []).map((s) => s.toLowerCase())) };
+  } catch { return { block: new Set(), allow: new Set(), blockSources: new Set() }; }
+}
+
+/** Why an item is removed, or null if it stays. */
+export function verdict(it, { sexualZ, graphicZ, p, lists }) {
+  if (lists.allow.has(it.id)) return null;
+  if (lists.block.has(it.id)) return 'manual';
+  if (lists.blockSources.has(String(it.b).toLowerCase()) || lists.blockSources.has(String(it.via).toLowerCase())) return 'source';
+  const risk = textRisk(it.t, it.x, it.tags);
+  if (risk === 'strong') return 'text';
+  if (p !== undefined && p >= RULES.classifierBlock) return 'classifier';
+  if (p === undefined && sexualZ > RULES.pendingBlockSexualZ) return 'unchecked';
+  if (graphicZ > RULES.graphicBlockZ) return 'graphic';
+  return null;
+}
+
+/** Does this item need the classifier? */
+export const needsCheck = (it, sexualZ) => sexualZ > RULES.checkAboveSexualZ || textRisk(it.t, it.x, it.tags) === 'soft';

@@ -126,12 +126,14 @@
         <dt id="lbCreatorLabel">Posted by</dt><dd id="lbCreator"></dd>
         <dt>Source</dt><dd id="lbSource"></dd>
         <dt>Rights</dt><dd id="lbLicense"></dd>
+        <dt>ID</dt><dd id="lbId" class="mono"></dd>
       </dl>
       <div class="chips chips--sm" id="lbTags"></div>
       <div class="lb__actions">
         <button class="pill" id="lbSave">Save</button>
         <a class="pill pill--ghost" id="lbOpen" target="_blank" rel="noopener">Open post ↗</a>
         <button class="pill pill--ghost" id="lbSimilar">More like this</button>
+        <button class="pill pill--ghost" id="lbHide" title="Not appropriate or not relevant? Hide it from your results">Hide this image</button>
       </div>
     </aside>
   </dialog>
@@ -143,6 +145,8 @@
       <h3>Sources</h3>
       <p class="fine">Results come from a curated library of design blogs on Tumblr (and Instagram accounts when connected). It refreshes daily. The source list lives in <code>data/sources.json</code> in the repo.</p>
       <label class="check"><input type="checkbox" name="live" checked> <span><b>Live results beyond the library</b> — when you type a search, also ask Wikimedia Commons, The Met and the Art Institute of Chicago. These appear below the library results.</span></label>
+      <p class="fine">Images that aren't work-appropriate are removed from the library automatically, and live results are screened too. You can also hide any image from its details.</p>
+      <button type="button" class="pill pill--ghost" id="unhide" hidden></button>
       <label class="check"><input type="checkbox" name="openWeb"> <span><b>Include the open web</b> — add Openverse to the live results. Broader, less design-focused.</span></label>
       <div class="drawer__foot"><button class="pill" value="save">Save settings</button></div>
     </form>
