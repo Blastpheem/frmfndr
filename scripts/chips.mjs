@@ -13,6 +13,15 @@ import { tokens } from '../js/library.js';
 import { AESTHETICS } from '../js/vocab.js';
 
 const D = 512;
+const sourceOf = (it) => (/^(tag|feed|catalog):/.test(it.via || '') ? it.via : it.b);
+
+// Keep any one source to at most `share` of a list (so one prolific blog can't define a look).
+function capPerSource(list, items, share, minPer = 10, rank = null) {
+  const max = Math.max(minPer, Math.floor(list.length * share));
+  const ordered = rank ? [...list].sort((a, b) => rank[b] - rank[a]) : list;
+  const n = new Map();
+  return ordered.filter((i) => { const k = sourceOf(items[i]); const c = (n.get(k) || 0) + 1; n.set(k, c); return c <= max; });
+}
 const hash = (s) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; return h; };
 
 function zscore(a, mask) {
@@ -100,7 +109,9 @@ export function tagChips(items, X, has, vis, opts = {}) {
 
     // labelled examples
     const isLabel = labelMatcher(chip.labels);
-    const labelled = idx.filter((i) => isLabel(items[i]));
+    const labelledAll = idx.filter((i) => isLabel(items[i]));
+    // examples from any one source capped at 15%, preferring those that look the part
+    const labelled = capPerSource(labelledAll, items, 0.15, 10, zVis);
     const heldOut = labelled.filter((i) => hash(items[i].id + chip.id) % 5 === 0);
     const trainPos = labelled.filter((i) => hash(items[i].id + chip.id) % 5 !== 0);
     let zProbe = null;
@@ -132,11 +143,16 @@ export function tagChips(items, X, has, vis, opts = {}) {
     }
     thr = Math.min(Math.max(thr, lo), hi);
 
+    // tag: above threshold, with any one source limited to 20% of the chip's images
+    const above = idx.filter((i) => zc[i] >= thr);
+    const tagged = capPerSource(above, items, 0.2, 25, zc);
     let count = 0;
-    for (const i of idx) if (zc[i] >= thr) { member[i] |= 1 << c; count++; }
+    for (const i of tagged) { member[i] |= 1 << c; count++; }
     const hoRecall = heldOut.length ? heldOut.filter((i) => zc[i] >= thr).length / heldOut.length : null;
-    const labelledInTag = labelled.filter((i) => zc[i] >= thr).length;
-    stats.push({ id: chip.id, labelled: labelled.length, heldOut: heldOut.length, weightOnExamples: a, threshold: +thr.toFixed(2), tagged: count, heldOutRecall: hoRecall, labelledShareOfTag: count ? labelledInTag / count : 0 });
+    const labelledInTag = labelledAll.filter((i) => member[i] & (1 << c)).length;
+    const top = new Map(); for (const i of tagged) top.set(sourceOf(items[i]), (top.get(sourceOf(items[i])) || 0) + 1);
+    const biggest = [...top].sort((p, q) => q[1] - p[1])[0];
+    stats.push({ id: chip.id, labelled: labelledAll.length, usedExamples: labelled.length, biggestSource: biggest ? `${biggest[0]} ${Math.round(biggest[1] / Math.max(1, count) * 100)}%` : '', heldOut: heldOut.length, weightOnExamples: a, threshold: +thr.toFixed(2), tagged: count, heldOutRecall: hoRecall, labelledShareOfTag: count ? labelledInTag / count : 0 });
     scores.push(zc);
   });
 
