@@ -23,7 +23,7 @@ import { join } from 'node:path';
 import { Matrix, EigenvalueDecomposition } from 'ml-matrix';
 import { tokens } from '../js/library.js';
 import { AESTHETICS, FORM_SETS } from '../js/vocab.js';
-import { clipSafety, loadLists, verdict, RULES } from './moderation.mjs';
+import { clipSafety, loadLists, verdict, RULES, strictSources, sourceKey as modSourceKey } from './moderation.mjs';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
 
@@ -64,8 +64,10 @@ const safetyZ = anchors?.safety
   ? clipSafety(all.length, (i) => unit(all[i].id), { sexual: anchors.safety.sexual.map((a) => Float32Array.from(a)), graphic: anchors.safety.graphic.map((a) => Float32Array.from(a)), safe: anchors.safety.safe.map((a) => Float32Array.from(a)) })
   : { sexual: new Float32Array(all.length), graphic: new Float32Array(all.length) };
 const removed = [];
+const strict = strictSources(all, modScores);
+if (strict.size) log(`Moderation: stricter cutoff for ${[...strict].join(', ')}.`);
 const items = all.filter((it, i) => {
-  const why = verdict(it, { sexualZ: safetyZ.sexual[i] || 0, graphicZ: safetyZ.graphic[i] || 0, p: modScores[it.id]?.[0], lists });
+  const why = verdict(it, { sexualZ: safetyZ.sexual[i] || 0, graphicZ: safetyZ.graphic[i] || 0, p: modScores[it.id]?.[0], lists, strict: strict.has(modSourceKey(it)) });
   if (why) removed.push({ it, why, sz: safetyZ.sexual[i], gz: safetyZ.graphic[i], p: modScores[it.id]?.[0] });
   return !why;
 });

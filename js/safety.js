@@ -5,13 +5,13 @@
 // for live results, which can't be checked visually and are therefore dropped on either list.
 
 const STRONG = [
-  'porn', 'porno', 'pornography', 'pornographic', 'xxx', 'nsfw', 'hentai', 'onlyfans', 'erotic', 'erotica',
-  'fetish', 'bdsm', 'boobs', 'tits', 'titties', 'nipples', 'pussy', 'blowjob', 'masturbation',
+  'porn', 'porno', 'pornography', 'pornographic', 'nsfw', 'hentai', 'onlyfans', 'erotic', 'erotica',
+  'bdsm', 'boobs', 'tits', 'titties', 'nipples', 'pussy', 'blowjob', 'masturbation',
   'masturbate', 'orgasm', 'camgirl', 'sexting', 'nudes', 'pornstar', 'stripper', 'striptease', 'milf',
-  'gore', 'beheading', 'decapitated', 'dismembered', 'corpse', 'suicide', 'selfharm', 'nazi', 'swastika',
+  'gore', 'beheading', 'decapitated', 'dismembered', 'corpse', 'suicide', 'selfharm', 'swastika',
 ];
 const SOFT = [
-  'nude', 'nudity', 'naked', 'topless', 'sex', 'sexy', 'sexual', 'lingerie', 'bikini', 'underwear', 'thong', 'bra',
+  'nude', 'nudity', 'naked', 'topless', 'xxx', 'fetish', 'nazi', 'sex', 'sexy', 'sexual', 'lingerie', 'bikini', 'underwear', 'thong', 'bra',
   'panties', 'bathers', 'buttocks', 'breasts', 'seductive', 'sensual', 'boudoir', 'kinky',
   'blood', 'bloody', 'gory', 'murder', 'dead body', 'injury', 'wound', 'gun', 'rifle', 'weapon', 'drugs', 'cocaine', 'bong',
 ];

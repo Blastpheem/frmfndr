@@ -9,6 +9,8 @@ export const CLASSIFIER = 'AdamCodd/vit-base-nsfw-detector';
 // Thresholds (z-scores are relative to the whole library; p is the classifier's NSFW probability)
 export const RULES = {
   classifierBlock: 0.5,     // classifier says NSFW with p >= this → removed
+  pairBlock: { p: 0.4, sexualZ: 2.5 }, // ...or a moderate classifier score that CLIP strongly agrees with
+  strictSource: { ratio: 0.03, minFlagged: 10, p: 0.25 }, // sources with many flagged images: check all, lower cutoff
   checkAboveSexualZ: 1.5,   // CLIP "sexual" z above this → sent to the classifier
   pendingBlockSexualZ: 2.5, // not classified yet and CLIP z above this → kept out until checked
   graphicBlockZ: 3.5,       // CLIP "gore / violence / drugs" z above this → removed (no classifier for these)
@@ -53,17 +55,33 @@ export async function loadLists(root) {
 }
 
 /** Why an item is removed, or null if it stays. */
-export function verdict(it, { sexualZ, graphicZ, p, lists }) {
+export function verdict(it, { sexualZ, graphicZ, p, lists, strict = false }) {
   if (lists.allow.has(it.id)) return null;
   if (lists.block.has(it.id)) return 'manual';
   if (lists.blockSources.has(String(it.b).toLowerCase()) || lists.blockSources.has(String(it.via).toLowerCase())) return 'source';
   const risk = textRisk(it.t, it.x, it.tags);
   if (risk === 'strong') return 'text';
-  if (p !== undefined && p >= RULES.classifierBlock) return 'classifier';
+  if (p !== undefined && p >= (strict ? RULES.strictSource.p : RULES.classifierBlock)) return 'classifier';
+  if (p !== undefined && p >= RULES.pairBlock.p && sexualZ >= RULES.pairBlock.sexualZ) return 'classifier+clip';
   if (p === undefined && sexualZ > RULES.pendingBlockSexualZ) return 'unchecked';
   if (graphicZ > RULES.graphicBlockZ) return 'graphic';
   return null;
 }
 
-/** Does this item need the classifier? */
-export const needsCheck = (it, sexualZ) => sexualZ > RULES.checkAboveSexualZ || textRisk(it.t, it.x, it.tags) === 'soft';
+/** Does this item need the classifier? (strict = its source has many flagged images) */
+export const needsCheck = (it, sexualZ, strict = false) => strict || sexualZ > RULES.checkAboveSexualZ || textRisk(it.t, it.x, it.tags) === 'soft';
+
+/** Sources (blog / museum / tag feed) where a high share of checked images were flagged. */
+export function strictSources(items, scores) {
+  const tot = new Map(), bad = new Map();
+  for (const it of items) {
+    const k = sourceKey(it);
+    tot.set(k, (tot.get(k) || 0) + 1);
+    const s = scores[it.id];
+    if (s && s[0] >= RULES.classifierBlock) bad.set(k, (bad.get(k) || 0) + 1);
+  }
+  const out = new Set();
+  for (const [k, b] of bad) if (b >= RULES.strictSource.minFlagged && b / tot.get(k) >= RULES.strictSource.ratio) out.add(k);
+  return out;
+}
+export const sourceKey = (it) => (it.via?.startsWith('tag:') || it.via?.startsWith('feed:') || it.via?.startsWith('catalog:') ? it.via : it.b);

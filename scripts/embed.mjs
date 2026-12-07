@@ -22,7 +22,7 @@ const { RawImage, env } = HF;
 const { AutoProcessor, AutoTokenizer, CLIPVisionModelWithProjection, CLIPTextModelWithProjection, AutoModelForImageClassification } = process.env.EMBED_FAKE ? fakeModels(HF) : HF;
 import { AESTHETICS, FORM_VIS, QUALITY_VIS } from '../js/vocab.js';
 import { SAFETY_VIS } from '../js/safety.js';
-import { CLASSIFIER, clipSafety, needsCheck } from './moderation.mjs';
+import { CLASSIFIER, clipSafety, needsCheck, strictSources, sourceKey } from './moderation.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = (f) => join(process.env.FRMFNDR_STATE ? join(process.cwd(), process.env.FRMFNDR_STATE) : join(ROOT, 'data'), f);
@@ -233,7 +233,9 @@ async function moderate(items, ids, buf, anchors) {
   });
   const toF = (l) => l.map((a) => Float32Array.from(a));
   const z = clipSafety(items.length, (i) => vecs[i], { sexual: toF(anchors.safety.sexual), graphic: toF(anchors.safety.graphic), safe: toF(anchors.safety.safe) });
-  const todo = items.map((it, i) => [it, i]).filter(([it, i]) => vecs[i] && state.scores[it.id] === undefined && needsCheck(it, z.sexual[i]))
+  const strict = strictSources(items, state.scores);
+  if (strict.size) log(`Moderation: checking every image from ${[...strict].join(', ')} (many flagged before).`);
+  const todo = items.map((it, i) => [it, i]).filter(([it, i]) => vecs[i] && state.scores[it.id] === undefined && needsCheck(it, z.sexual[i], strict.has(sourceKey(it))))
     .sort((a, b) => z.sexual[b[1]] - z.sexual[a[1]]).slice(0, MOD_MAX);
   log(`Moderation: ${todo.length} images to check with the NSFW classifier (${Object.keys(state.scores).length} checked before).`);
   if (todo.length) {
