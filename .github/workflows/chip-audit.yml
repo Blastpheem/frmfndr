@@ -1,0 +1,34 @@
+name: Chip audit
+# Reports how well the aesthetic chips tag the library (no publishing).
+on:
+  workflow_dispatch:
+    inputs:
+      chips:
+        description: "Only show details for these chip ids (comma separated, empty = all)"
+        default: ""
+  push:
+    branches: [main]
+    paths: [scripts/chips.mjs, scripts/chip-audit.mjs]
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --onnxruntime-node-install-cuda=skip --no-audit --no-fund
+      - run: node scripts/restore-state.mjs state
+      - uses: actions/cache@v4
+        with:
+          path: .model-cache
+          key: clip-vit-base-patch32-v1
+      - name: Refresh chip descriptions (no new images)
+        env:
+          FRMFNDR_STATE: state
+          MODEL_CACHE: .model-cache
+          EMBED_MAX_NEW: "0"
+          MOD_MAX: "0"
+        run: node scripts/embed.mjs
+      - run: node scripts/chip-audit.mjs state "${{ inputs.chips }}"

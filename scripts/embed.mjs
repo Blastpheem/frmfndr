@@ -141,7 +141,12 @@ async function main() {
     return texts.map((_, i) => normalize(text_embeds.data.slice(i * DIM, (i + 1) * DIM)));
   }
   const anchors = { model: MODEL, dtype: 'q8', template: 'a photo of {q}', chips: {}, form: {}, good: [], junk: [] };
-  for (const a of AESTHETICS) anchors.chips[a.id] = round(mean(await embedTexts(a.vis)));
+  anchors.chipVis = {};
+  for (const a of AESTHETICS) {
+    const pos = await embedTexts(a.vis);
+    anchors.chips[a.id] = round(mean(pos));
+    anchors.chipVis[a.id] = { pos: pos.map(round), neg: a.neg?.length ? (await embedTexts(a.neg)).map(round) : [] };
+  }
   for (const [k, prompts] of Object.entries(FORM_VIS)) anchors.form[k] = round(mean(await embedTexts(prompts)));
   anchors.good = (await embedTexts(QUALITY_VIS.good)).map(round);
   anchors.junk = (await embedTexts(QUALITY_VIS.junk)).map(round);
