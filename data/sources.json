@@ -1,7 +1,7 @@
 {
-  "_readme": "Curated sources for the FRMFNDR library. Tumblr blog names (the part after tumblr.com/), Tumblr tag feeds, Instagram usernames (used only when Instagram is connected), design publication feeds (RSS) and museum/Commons search terms per group. 'depth' = recent posts kept per blog; catalogs.perTerm = objects kept per catalog per search term. Edit and save to trigger a refresh.",
+  "_readme": "Curated sources for the FRMFNDR library. Tumblr blog names (the part after tumblr.com/), Tumblr tag feeds, Instagram usernames (used only when Instagram is connected), design publication feeds (RSS) and museum/Commons search terms per group. 'depth' = recent posts kept per blog; catalogs.perTerm = objects kept per catalog per search term. Edit and save to trigger a refresh. feedPagesPerRun = archive pages read per feed per run until it holds feedDepth items; tagDepth = posts kept per Tumblr tag (backfilled gradually).",
   "depth": 2500,
-  "tagDepth": 120,
+  "tagDepth": 500,
   "groups": [
     {
       "id": "product",
@@ -23,7 +23,17 @@
       ],
       "tags": [
         "industrial design",
-        "product design"
+        "product design",
+        "object design",
+        "design object",
+        "product render",
+        "keyshot",
+        "retro tech",
+        "dieter rams",
+        "braun design",
+        "space age design",
+        "memphis design",
+        "industrial design sketch"
       ],
       "instagram": [
         "lemanoosh",
@@ -103,6 +113,67 @@
           "name": "Leibal",
           "url": "https://leibal.com/feed/",
           "home": "https://leibal.com/"
+        },
+        {
+          "id": "sightunseen",
+          "name": "Sight Unseen",
+          "url": "https://www.sightunseen.com/feed/",
+          "home": "https://www.sightunseen.com/"
+        },
+        {
+          "id": "gessato",
+          "name": "Gessato",
+          "url": "https://www.gessato.com/feed/",
+          "home": "https://www.gessato.com/"
+        },
+        {
+          "id": "designwanted",
+          "name": "DesignWanted",
+          "url": "https://designwanted.com/feed/",
+          "home": "https://designwanted.com/"
+        },
+        {
+          "id": "minimalissimo",
+          "name": "Minimalissimo",
+          "url": "https://minimalissimo.com/feed/",
+          "home": "https://minimalissimo.com/",
+          "paged": false
+        },
+        {
+          "id": "design-milk-tech",
+          "name": "Design Milk",
+          "url": "https://design-milk.com/category/technology/feed/",
+          "home": "https://design-milk.com/category/technology/"
+        },
+        {
+          "id": "dezeen-technology",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/technology/feed/",
+          "home": "https://www.dezeen.com/technology/"
+        },
+        {
+          "id": "dezeen-product-design",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/product-design/feed/",
+          "home": "https://www.dezeen.com/tag/product-design/"
+        },
+        {
+          "id": "dezeen-3d-printing",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/3d-printing/feed/",
+          "home": "https://www.dezeen.com/tag/3d-printing/"
+        },
+        {
+          "id": "dezeen-robotics",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/robotics/feed/",
+          "home": "https://www.dezeen.com/tag/robotics/"
+        },
+        {
+          "id": "dezeen-inflatables",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/inflatables/feed/",
+          "home": "https://www.dezeen.com/tag/inflatables/"
         }
       ]
     },
@@ -124,7 +195,10 @@
       "tags": [
         "cmf",
         "cmf design",
-        "material texture"
+        "material texture",
+        "ceramic design",
+        "glass design",
+        "colour material finish"
       ],
       "instagram": [
         "materialdistrict",
@@ -144,7 +218,32 @@
         "stoneware",
         "resin"
       ],
-      "feeds": []
+      "feeds": [
+        {
+          "id": "dezeen-materials",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/materials/feed/",
+          "home": "https://www.dezeen.com/tag/materials/"
+        },
+        {
+          "id": "dezeen-biomaterials",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/biomaterials/feed/",
+          "home": "https://www.dezeen.com/tag/biomaterials/"
+        },
+        {
+          "id": "dezeen-glass",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/glass/feed/",
+          "home": "https://www.dezeen.com/tag/glass/"
+        },
+        {
+          "id": "dezeen-ceramics",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/ceramics/feed/",
+          "home": "https://www.dezeen.com/tag/ceramics/"
+        }
+      ]
     },
     {
       "id": "auto",
@@ -164,7 +263,10 @@
       ],
       "tags": [
         "car design",
-        "concept car"
+        "concept car",
+        "transportation design",
+        "automotive design",
+        "car sketch"
       ],
       "instagram": [
         "cardesignnews",
@@ -188,6 +290,18 @@
           "name": "Car Body Design",
           "url": "https://www.carbodydesign.com/feed/",
           "home": "https://www.carbodydesign.com/"
+        },
+        {
+          "id": "dezeen-cars",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/cars/feed/",
+          "home": "https://www.dezeen.com/tag/cars/"
+        },
+        {
+          "id": "formtrends",
+          "name": "Formtrends",
+          "url": "https://formtrends.com/feed/",
+          "home": "https://formtrends.com/"
         }
       ]
     },
@@ -207,7 +321,11 @@
       ],
       "tags": [
         "interior design",
-        "furniture design"
+        "furniture design",
+        "lighting design",
+        "mid century modern",
+        "brutalist",
+        "bauhaus"
       ],
       "instagram": [
         "archdigest",
@@ -239,6 +357,55 @@
           "name": "Dezeen",
           "url": "https://www.dezeen.com/architecture/feed/",
           "home": "https://www.dezeen.com/architecture/"
+        },
+        {
+          "id": "dezeen-furniture",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/furniture/feed/",
+          "home": "https://www.dezeen.com/tag/furniture/"
+        },
+        {
+          "id": "dezeen-lighting",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/lighting/feed/",
+          "home": "https://www.dezeen.com/tag/lighting/"
+        },
+        {
+          "id": "dezeen-seating",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/seating/feed/",
+          "home": "https://www.dezeen.com/tag/seating/"
+        },
+        {
+          "id": "dezeen-brutalism",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/brutalism/feed/",
+          "home": "https://www.dezeen.com/tag/brutalism/"
+        },
+        {
+          "id": "dezeen-bauhaus",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/bauhaus/feed/",
+          "home": "https://www.dezeen.com/tag/bauhaus/"
+        },
+        {
+          "id": "yellowtrace",
+          "name": "Yellowtrace",
+          "url": "https://www.yellowtrace.com.au/feed/",
+          "home": "https://www.yellowtrace.com.au/"
+        },
+        {
+          "id": "yatzer",
+          "name": "Yatzer",
+          "url": "https://www.yatzer.com/rss.xml",
+          "home": "https://www.yatzer.com/",
+          "paged": false
+        },
+        {
+          "id": "design-milk-home",
+          "name": "Design Milk",
+          "url": "https://design-milk.com/category/home-furnishings/feed/",
+          "home": "https://design-milk.com/category/home-furnishings/"
         }
       ]
     },
@@ -260,7 +427,11 @@
       "tags": [
         "parametric design",
         "biomimicry",
-        "generative design"
+        "generative design",
+        "solarpunk",
+        "computational design",
+        "3d printed design",
+        "biomorphic"
       ],
       "instagram": [
         "parametric.architecture",
@@ -284,12 +455,24 @@
           "name": "Parametric Architecture",
           "url": "https://parametric-architecture.com/feed/",
           "home": "https://parametric-architecture.com/"
+        },
+        {
+          "id": "dezeen-parametric",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/parametric-design/feed/",
+          "home": "https://www.dezeen.com/tag/parametric-design/"
+        },
+        {
+          "id": "dezeen-biomimicry",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/biomimicry/feed/",
+          "home": "https://www.dezeen.com/tag/biomimicry/"
         }
       ]
     }
   ],
   "catalogs": {
-    "_readme": "Museum and Wikimedia Commons collections searched once a month with each group's 'catalogTerms'. Set enabled to false to switch one off; perTerm = objects kept per search term.",
+    "_readme": "Museum and Wikimedia Commons collections searched once a month with each group's 'catalogTerms'. Set enabled to false to switch one off; perTerm = objects kept per search term. minYear = museum objects made before this year are left out (Commons files only when their title names an earlier year).",
     "refreshDays": 30,
     "perTerm": 50,
     "aic": {
@@ -314,7 +497,9 @@
       "enabled": true,
       "name": "Wikimedia Commons",
       "perTerm": 60
-    }
+    },
+    "minYear": 1920
   },
-  "feedDepth": 800
+  "feedDepth": 1000,
+  "feedPagesPerRun": 6
 }
