@@ -23,6 +23,18 @@ data/sources.json ──► "Build and deploy" workflow (daily + on every push) 
 - **No data in git:** the library is published with the site and restored from it on the next run, so the repo stays small.
 - **Visual ranking (default)** compares your description, the aesthetic chips and the form slider with every image; **Keyword** ranks by tags and captions. Memes, screenshots and selfies are pushed down.
 
+## Keeping it work-appropriate
+
+Every build screens the whole library; anything removed never reaches the app.
+
+1. **Words:** titles, captions and tags are checked against `js/safety.js`. Unambiguous words remove an item; ambiguous ones ("nude" is also a colour, "naked" can mean unfinished wood) only send it for a visual check.
+2. **CLIP check:** every image is compared with "unsafe" and "safe" descriptions. Images that look suspicious go to the classifier; strongly graphic ones (gore, violence, drugs) are removed.
+3. **NSFW classifier:** [AdamCodd/vit-base-nsfw-detector](https://huggingface.co/AdamCodd/vit-base-nsfw-detector) checks the suspicious images. If a source has many flagged images, *all* its images are checked with a lower cutoff. Verdicts are remembered, so each image is checked once.
+4. **Manual lists:** `data/moderation.json` — add an item's ID (shown in the image details) to `block` to remove it, or to `allow` to restore something removed by mistake. `blockSources` drops a whole blog, museum or tag feed. Saving the file republishes the site.
+5. **At search time:** live results (Commons, museums, open web) are screened by words and Commons categories, explicit searches skip live results, and anyone can **Hide this image** from its details (kept in their browser; undo in Settings).
+
+The build log (Actions → Build and deploy → "Build library map") lists what was left out and the closest calls that were kept.
+
 ## One-time setup
 
 ### 1. Turn on GitHub Pages

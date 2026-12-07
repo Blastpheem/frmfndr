@@ -2,7 +2,8 @@
   "_readme": "Manual moderation. 'block': item ids to always leave out; 'allow': item ids wrongly removed that should stay; 'blockSources': blog names, museum names or tag feeds (e.g. \"tag:cmf\") to leave out entirely. Item ids appear in the app's image details. Saving this file triggers a rebuild.",
   "block": [
     "t:46333476040",
-    "t:770372971086921728"
+    "t:770372971086921728",
+    "t:89166989015"
   ],
   "allow": [],
   "blockSources": []
