@@ -21,6 +21,7 @@ export async function loadMap() {
   const [idsTxt, items, vec, scores, proj, vocab, words] = await Promise.all([
     get('ids.txt', 'text'), get('items.bin'), get('vec.bin'), get('scores.bin'), get('proj.bin'), get('words.json', 'json'), get('words.bin'),
   ]);
+  const chipsBuf = meta.chipIds ? await get('chips.bin').catch(() => null) : null;
   const N = meta.count, K = meta.K, D = meta.D;
   const ib = new Uint8Array(items);
   const M = {
@@ -38,6 +39,8 @@ export async function loadMap() {
     postingsBytes: new Uint8Array(words, (vocab.length + 1) * 4),
     postingsCache: new Map(),
     details: new Map(), fullVecs: new Map(), queryCache: new Map(),
+    chipBits: chipsBuf && chipsBuf.byteLength === meta.count * 2 ? new Uint16Array(chipsBuf) : null,
+    chipBit: Object.fromEntries((meta.chipIds || []).map((id, k) => [id, 1 << k])),
   };
   for (let i = 0; i < N; i++) {
     M.group[i] = ib[i * 5];
@@ -204,7 +207,8 @@ function prep(M, state) {
     for (const k of ['soft', 'primitive', 'angular']) if (fw[k] > 0.05) { const lvl = anyLevel(M, [...new Set(FORM_SETS[k].flatMap(phraseKeys))]); for (let i = 0; i < M.N; i++) if (lvl[i]) kform[i] += fw[k] * (lvl[i] === 2 ? 1.6 : 0.8); }
   }
   const g = state.group && state.group !== 'all' ? M.groupIndex.get(state.group) : -1;
-  return { words, chips, fw, formOn, cover, kscore, kchips, kform, g };
+  const chipMask = M.chipBits ? chips.reduce((m, c) => m | (M.chipBit[c.id] || 0), 0) : 0;
+  return { words, chips, fw, formOn, cover, kscore, kchips, kform, g, chipMask };
 }
 
 // Visual score for one item (null = excluded). Mirrors the original searchVisual rules.
@@ -222,7 +226,13 @@ function visualScore(M, C, i, zText) {
       s += C.kscore[i] * 0.5;
     }
   }
-  if (C.chips.length) {
+  if (C.chips.length && C.chipMask) {
+    // Tagged in the build: an image must carry every selected chip.
+    if ((M.chipBits[i] & C.chipMask) !== C.chipMask) return null;
+    let sum = 0;
+    for (const c of C.chips) sum += score(M, i, 'chip:' + c.id) || 0;
+    s += (1.2 * sum) / C.chips.length;
+  } else if (C.chips.length) {
     let min = Infinity, sum = 0;
     for (const c of C.chips) { const z = has ? score(M, i, 'chip:' + c.id) : -9; sum += z; min = Math.min(min, z); }
     const allKw = C.kchips[i] === C.chips.length;
@@ -247,7 +257,8 @@ function visualScore(M, C, i, zText) {
 
 function keywordScore(M, C, i) {
   if (C.words.length && !C.cover[i]) return null;
-  if (!C.words.length && C.chips.length && C.kchips[i] < C.chips.length) return null;
+  if (C.chipMask) { if ((M.chipBits[i] & C.chipMask) !== C.chipMask) return null; }
+  else if (!C.words.length && C.chips.length && C.kchips[i] < C.chips.length) return null;
   // cover and chips dominate; then keyword score
   return C.cover[i] * 1000 + C.kchips[i] * 100 + C.kscore[i] + (C.kform ? C.kform[i] : 0) + M.notes[i] / 40 * 0.15;
 }

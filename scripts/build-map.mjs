@@ -24,6 +24,7 @@ import { Matrix, EigenvalueDecomposition } from 'ml-matrix';
 import { tokens } from '../js/library.js';
 import { AESTHETICS, FORM_SETS } from '../js/vocab.js';
 import { clipSafety, loadLists, verdict, RULES, strictSources, sourceKey as modSourceKey } from './moderation.mjs';
+import { tagChips } from './chips.mjs';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
 
@@ -156,11 +157,11 @@ const sims = (v) => {
   for (const i of vecIdx) { let s = 0; for (let k = 0; k < D; k++) s += v[k] * X[i * D + k]; out[i] = s; }
   return out;
 };
-const chipIds = anchors ? Object.keys(anchors.chips) : AESTHETICS.map((a) => a.id);
+const chipIds = AESTHETICS.map((a) => a.id); // same order as the chip tag bits
 const SCORES = [...chipIds.map((c) => 'chip:' + c), 'form:soft', 'form:primitive', 'form:angular', 'quality'];
 const scoreArr = SCORES.map(() => new Float32Array(N).fill(NaN));
 if (anchors) {
-  const raw = chipIds.map((c) => zscore(sims(anchors.chips[c]), hasVec));
+  const raw = chipIds.map((c) => zscore(sims(anchors.chips[c] || new Array(512).fill(0)), hasVec));
   const avg = new Float32Array(N);
   for (const z of raw) for (const i of vecIdx) avg[i] += z[i] / raw.length;
   raw.forEach((z, c) => { scoreArr[c] = zscore(Float32Array.from(z, (x, i) => (hasVec[i] ? x - avg[i] : 0)), hasVec); });
@@ -168,6 +169,14 @@ if (anchors) {
   const best = (list) => { const o = new Float32Array(N).fill(-1); for (const v of list) { const s = sims(v); for (const i of vecIdx) if (s[i] > o[i]) o[i] = s[i]; } return o; };
   const g = best(anchors.good), j = best(anchors.junk);
   scoreArr[SCORES.length - 1] = zscore(Float32Array.from(g, (x, i) => x - j[i]), hasVec);
+}
+// Aesthetic chips: trained per-chip tagging replaces the plain description match.
+let chipMember = new Uint16Array(N), chipStats = [];
+if (anchors?.chipVis) {
+  const t = tagChips(items, X, hasVec, anchors.chipVis);
+  chipMember = t.member; chipStats = t.stats;
+  t.score.forEach((z, c) => { scoreArr[c] = z; });
+  log(`Chips tagged: ${t.stats.map((s) => `${s.id} ${s.tagged}`).join(', ')}`);
 }
 log('Exact chip, form and quality scores computed.');
 
@@ -255,6 +264,7 @@ const groups = index.groups || [];
 const gIndex = new Map(groups.map((g, i) => [g.id, i]));
 
 const itemsBin = new Uint8Array(N * 5);
+const chipsBin = new Uint16Array(N);
 const vecBin = new Int8Array(N * K);
 const scoreBin = new Int8Array(N * SCORES.length).fill(-128);
 order.forEach((i, mi) => {
@@ -266,6 +276,7 @@ order.forEach((i, mi) => {
   itemsBin[mi * 5 + 1] = s & 255;
   itemsBin[mi * 5 + 2] = s >> 8;
   itemsBin[mi * 5 + 3] = Math.min(255, Math.round(Math.log10((it.n || 0) + 1) * 40));
+  chipsBin[mi] = chipMember[i];
   itemsBin[mi * 5 + 4] = (hasVec[i] ? 1 : 0) | (it.via?.startsWith('catalog:') ? 2 : 0) | (it.s === 'instagram' ? 4 : 0);
   if (hasVec[i]) {
     for (let j = 0; j < K; j++) vecBin[mi * K + j] = Math.max(-127, Math.min(127, Math.round(Y[i * K + j] * yScale)));
@@ -285,6 +296,7 @@ await writeFile(join(OUT, 'map/ids.txt'), order.map((i) => items[i].id).join('\n
 await writeFile(join(OUT, 'map/items.bin'), Buffer.from(itemsBin.buffer));
 await writeFile(join(OUT, 'map/vec.bin'), Buffer.from(vecBin.buffer));
 await writeFile(join(OUT, 'map/scores.bin'), Buffer.from(scoreBin.buffer));
+await writeFile(join(OUT, 'map/chips.bin'), Buffer.from(chipsBin.buffer));
 await writeFile(join(OUT, 'map/proj.bin'), Buffer.from(proj.buffer));
 await writeFile(join(OUT, 'map/words.json'), JSON.stringify(vocab));
 await writeFile(join(OUT, 'map/words.bin'), wordsBin);
@@ -325,6 +337,8 @@ const meta = {
   model: anchors?.model || null,
   catalogs: index.catalogs || {},
   removed: removed.length,
+  chipIds: AESTHETICS.map((a) => a.id),
+  chipStats,
 };
 await writeFile(join(OUT, 'map/meta.json'), JSON.stringify(meta));
 

@@ -93,6 +93,7 @@ export function tagChips(items, X, has, vis, opts = {}) {
   const stats = [];
 
   AESTHETICS.forEach((chip, c) => {
+    const share = chip.maxShare ?? maxShare;
     // visual score from descriptions
     const v = vis?.[chip.id];
     const zs = new Float32Array(N);
@@ -132,7 +133,7 @@ export function tagChips(items, X, has, vis, opts = {}) {
 
     // threshold: recall target on held-out labelled examples, clamped by share
     const sorted = idx.map((i) => zc[i]).sort((p, q) => q - p);
-    const lo = sorted[Math.min(sorted.length - 1, Math.floor(maxShare * idx.length))];  // value at max share
+    const lo = sorted[Math.min(sorted.length - 1, Math.floor(share * idx.length))];  // value at max share
     const hi = sorted[Math.min(sorted.length - 1, minCount - 1)];                       // value at min count
     let thr = hi;
     if (heldOut.length >= 8) {
@@ -145,7 +146,13 @@ export function tagChips(items, X, has, vis, opts = {}) {
 
     // tag: above threshold, with any one source limited to 20% of the chip's images
     const above = idx.filter((i) => zc[i] >= thr);
-    const tagged = capPerSource(above, items, 0.2, 25, zc);
+    // Near-identical records (same object photographed for a catalog series) count once or twice, not twenty times.
+    const seenTitle = new Map();
+    const tagged = capPerSource(above, items, 0.2, 25, zc).filter((i) => {
+      const t = String(items[i].t || items[i].title || '').toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+      if (t.length < 6) return true;
+      const n = (seenTitle.get(t) || 0) + 1; seenTitle.set(t, n); return n <= 2;
+    });
     let count = 0;
     for (const i of tagged) { member[i] |= 1 << c; count++; }
     const hoRecall = heldOut.length ? heldOut.filter((i) => zc[i] >= thr).length / heldOut.length : null;
