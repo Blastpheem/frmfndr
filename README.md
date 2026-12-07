@@ -22,6 +22,7 @@ data/sources.json ──► "Build and deploy" workflow (daily + on every push) 
 - **Live long tail:** when you type a search, Wikimedia Commons, The Met and the Art Institute of Chicago are also asked live, and their results are added *below* the library results. Nothing already on screen is ever reshuffled.
 - **No data in git:** the library is published with the site and restored from it on the next run, so the repo stays small.
 - **Visual ranking (default)** compares your description, the aesthetic chips and the form slider with every image; **Keyword** ranks by tags and captions. Memes, screenshots and selfies are pushed down.
+- **Aesthetic chips are tags, not hints.** Each build trains a small classifier per chip on the image fingerprints, using posts whose own tags or captions name the aesthetic as examples (no single blog may supply more than 15% of them) plus written descriptions of what the chip looks like and what it's commonly confused with. Each chip tags at most ~3% of the library (Glossy ~1%, Emotive and Juxtaposed less), no source may fill more than 20% of a chip, and near-identical catalog records count at most twice. Picking chips shows only images carrying **every** selected chip, ranked by how strongly they match. `scripts/chip-audit.mjs` (workflow "Chip audit") prints sample results per chip for review.
 
 ## Keeping it work-appropriate
 
