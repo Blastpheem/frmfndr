@@ -286,12 +286,6 @@
       ],
       "feeds": [
         {
-          "id": "carbodydesign",
-          "name": "Car Body Design",
-          "url": "https://www.carbodydesign.com/feed/",
-          "home": "https://www.carbodydesign.com/"
-        },
-        {
           "id": "dezeen-cars",
           "name": "Dezeen",
           "url": "https://www.dezeen.com/tag/cars/feed/",
