@@ -1,0 +1,21 @@
+name: Feed probe
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: 'Space-separated feed URLs (blank = built-in candidate list)'
+        required: false
+  push:
+    branches: [main]
+    paths: ['scripts/feed-probe.mjs']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/feed-probe.mjs ${{ inputs.urls }}

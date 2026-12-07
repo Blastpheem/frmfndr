@@ -29,7 +29,7 @@ const AIC_SKIP_TYPES = /painting|print|photograph|drawing|textile|book|coin|mini
 
 export const aic = {
   id: 'aic',
-  version: 2,
+  version: 3,
   name: 'Art Institute of Chicago',
   async search(term, group, cap) {
     const url = `https://api.artic.edu/api/v1/artworks/search?q=${encodeURIComponent(term)}&limit=100&fields=${AIC_FIELDS}`;
@@ -63,10 +63,10 @@ const flipName = (n = '') => (/^[^,]+, [^,]+$/.test(n) ? n.split(', ').reverse()
 
 export const vam = {
   id: 'vam',
-  version: 2,
+  version: 3,
   name: 'V&A',
   async search(term, group, cap) {
-    const url = `https://api.vam.ac.uk/v2/objects/search?q=${encodeURIComponent(term)}&images_exist=1&page_size=100&response_format=json`;
+    const url = `https://api.vam.ac.uk/v2/objects/search?q=${encodeURIComponent(term)}&images_exist=1&page_size=100${this.minYear ? `&year_made_from=${this.minYear}` : ''}&response_format=json`;
     const data = await getJSON(url);
     await sleep(400);
     const out = [];
@@ -108,7 +108,7 @@ const CH_FLAT_DEPTS = /drawing|print|graphic|textile|wallcovering|library|archiv
 
 export const cooperhewitt = {
   id: 'cooperhewitt',
-  version: 2,
+  version: 3,
   name: 'Cooper Hewitt',
   async search(term, group, cap) {
     const query = `{ object(general: ${JSON.stringify(term)}, hasImages: true, size: 100, page: 1) { id identifier title summary date classification department maker { summary } multimedia } }`;
@@ -146,6 +146,26 @@ export const cooperhewitt = {
 };
 
 export const CATALOGS = { aic, vam, cooperhewitt };
+
+/** Latest year named in a date text ("ca. 1926–27", "1950s", "20th century"); null if none. */
+export function latestYear(str = '') {
+  let best = -Infinity;
+  for (const m of str.matchAll(/\b(1[0-9]{3}|20[0-9]{2})(?:s|\b)/g)) best = Math.max(best, +m[1]);
+  for (const m of str.matchAll(/\b(\d{1,2})(?:st|nd|rd|th)[\s-]+century/gi)) best = Math.max(best, +m[1] * 100 - 1);
+  return Number.isFinite(best) ? best : null;
+}
+/** Date text of a catalog item: the last bracketed part of its title, e.g. "Vase — Fulper (ca. 1915)". */
+export const itemDate = (it) => (it.t.match(/\(([^()]*)\)\s*…?$/) || [])[1] || '';
+/**
+ * Keep modern design only. Museum objects need a date at or after minYear; Commons files are dropped
+ * only when their title names an earlier year.
+ */
+export function modernEnough(it, minYear) {
+  if (!minYear || !it.via?.startsWith('catalog:')) return true;
+  if (it.s === 'commons') { const y = latestYear(it.t); return y === null || y >= minYear; }
+  const y = latestYear(itemDate(it));
+  return y !== null && y >= minYear;
+}
 
 /* ------------------------------------------------------------------ The Met */
 // No key. Search returns object IDs; each object is fetched separately (80 requests/second allowed).

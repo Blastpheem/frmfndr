@@ -13,7 +13,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { CATALOGS } from './catalogs.mjs';
+import { CATALOGS, modernEnough } from './catalogs.mjs';
 import { readFeed } from './feeds.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -165,10 +165,12 @@ async function crawlBlog(blog, group, depth, known, have = 0) {
   return items;
 }
 
-async function crawlTag(tag, group, depth, known) {
+// Newest posts first; if the tag holds fewer than `depth` posts in the library, continue from the
+// oldest one we have, a little further back each run (within the call budget).
+async function crawlTag(tag, group, depth, known, have = 0, oldest = 0) {
   const items = [];
-  let before = 0;
-  for (let page = 0; page < Math.ceil(depth / 20) + 2 && items.length < depth; page++) {
+  let before = 0, backfill = false;
+  for (let page = 0; page < Math.ceil(depth / 20) + 2 && items.length + have < depth && calls < TUMBLR_BUDGET; page++) {
     const url = `${TUMBLR_API}/tagged?tag=${encodeURIComponent(tag)}&api_key=${TUMBLR_KEY}&limit=20${before ? `&before=${before}` : ''}`;
     const data = await getJSON(url);
     const posts = data.response || [];
@@ -180,7 +182,11 @@ async function crawlTag(tag, group, depth, known) {
       if (it) items.push(it);
     }
     before = posts[posts.length - 1].timestamp;
-    if (hitKnown) break;
+    if (hitKnown && !backfill) {
+      if (!oldest || have >= depth) break;
+      backfill = true;          // caught up; jump to the oldest post we already have
+      before = Math.min(before, oldest);
+    }
     await sleep(250);
   }
   return items;
@@ -233,15 +239,17 @@ async function main() {
   const catState = { ...(prev.catalogs || {}) };
   // Re-search a catalog when its terms or its connector change
   const perTermFor = (id) => catCfg[id]?.perTerm || catCfg.perTerm || 40;
-  const hashFor = (id) => createHash('sha1').update(JSON.stringify([CATALOGS[id].version || 1, perTermFor(id), cfg.groups.map((g) => [g.id, g.catalogTerms || []])])).digest('hex').slice(0, 12);
+  const hashFor = (id) => createHash('sha1').update(JSON.stringify([CATALOGS[id].version || 1, perTermFor(id), catCfg.minYear || 0, cfg.groups.map((g) => [g.id, g.catalogTerms || []])])).digest('hex').slice(0, 12);
   const enabledCats = Object.keys(CATALOGS).filter((id) => catCfg[id]?.enabled);
+  const minYear = catCfg.minYear || 0;
+  for (const c of Object.values(CATALOGS)) c.minYear = minYear;
   const recrawl = enabledCats.filter((id) => {
     const st = catState[id];
     const age = st ? (Date.now() - new Date(st.built).getTime()) / 864e5 : Infinity;
     return FULL || !st || st.hash !== hashFor(id) || age > (catCfg.refreshDays || 30);
   });
 
-  const keep = (prev.items || []).filter((it) => it.s !== 'instagram' && !recrawl.includes(it.s));
+  const keep = (prev.items || []).filter((it) => it.s !== 'instagram' && !recrawl.includes(it.s) && modernEnough(it, minYear));
   const known = new Set(keep.map((it) => it.id));
   const fresh = [];
   const report = [];
@@ -261,7 +269,9 @@ async function main() {
       for (const tag of g.tags || []) {
         if (calls >= TUMBLR_BUDGET) break;
         try {
-          const got = await crawlTag(tag, g.id, cfg.tagDepth || 120, known);
+          const mine = keep.filter((it) => it.via === 'tag:' + tag);
+          const oldest = mine.reduce((m, it) => Math.min(m, it.d || Infinity), Infinity);
+          const got = await crawlTag(tag, g.id, cfg.tagDepth || 120, known, mine.length, Number.isFinite(oldest) ? oldest : 0);
           fresh.push(...got);
           report.push(`tag     #${tag.padEnd(27)} +${got.length}`);
         } catch (e) { report.push(`tag     #${tag.padEnd(27)} ERROR ${e.message}`); }
@@ -290,7 +300,8 @@ async function main() {
     for (const g of cfg.groups) {
       for (const term of g.catalogTerms || []) {
         try {
-          const got = await cat.search(term, g.id, perTermFor(id));
+          // Ask for a full page, keep only modern design, then the usual number per term.
+          const got = (await cat.search(term, g.id, minYear ? 100 : perTermFor(id))).filter((it) => modernEnough(it, minYear)).slice(0, perTermFor(id));
           fresh.push(...got);
           n += got.length;
         } catch (e) {
@@ -304,18 +315,41 @@ async function main() {
   }
   for (const id of Object.keys(catState)) if (!enabledCats.includes(id)) delete catState[id];
 
-  // Design publication feeds
+  // Design publication feeds: the newest page every run, then (WordPress ?paged=N) a few archive
+  // pages per run until the feed holds feedDepth items. Feeds without pictures fall back to each
+  // article's share image, within a per-run budget of page lookups.
   const feedSlugs = new Set();
+  const feedState = { ...(prev.feeds || {}) };
+  let lookupBudget = +(process.env.FEED_LOOKUPS || 400);
+  const feedDepth = cfg.feedDepth || 800;
   for (const g of cfg.groups) {
     for (const f of g.feeds || []) {
       feedSlugs.add('feed:' + f.id);
+      const have = keep.filter((it) => it.via === 'feed:' + f.id).length;
+      const st = (feedState[f.id] ||= { next: 2, done: false });
+      let got = [], pages = 0;
       try {
-        const got = (await readFeed(f, g.id)).filter((it) => !known.has(it.id));
+        const r = await readFeed(f, g.id, { known, pageLookups: Math.min(25, lookupBudget) });
+        lookupBudget -= r.lookups;
+        got.push(...r.items); r.items.forEach((it) => known.add(it.id));
+        while (f.paged !== false && !st.done && have + got.length < feedDepth && pages < (cfg.feedPagesPerRun || 6)) {
+          pages++;
+          try {
+            const b = await readFeed(f, g.id, { page: st.next, known, pageLookups: Math.min(20, lookupBudget) });
+            lookupBudget -= b.lookups;
+            if (b.first && b.first === r.first) { st.done = true; st.why = 'no archive paging'; break; }
+            got.push(...b.items); b.items.forEach((it) => known.add(it.id));
+            st.next++;
+          } catch (e) { st.done = true; st.why = e.message.slice(0, 60); break; }
+          await new Promise((res) => setTimeout(res, 400));
+        }
         fresh.push(...got);
-        report.push(`feed    ${f.id.padEnd(28)} +${got.length}`);
+        report.push(`feed    ${f.id.padEnd(28)} +${got.length}${pages ? ` (archive to page ${st.next - 1}${st.done ? ', end' : ''})` : ''}${r.items.length || !r.entries ? '' : ''}`);
       } catch (e) { report.push(`feed    ${f.id.padEnd(28)} ERROR ${e.message}`); }
     }
   }
+  for (const id of Object.keys(feedState)) if (!feedSlugs.has('feed:' + id)) delete feedState[id];
+  report.push(`feed    page lookups left: ${lookupBudget}`);
 
   // Merge, dedupe by id and by image, cap per source.
   const byId = new Map();
@@ -339,7 +373,7 @@ async function main() {
     });
 
   const groups = cfg.groups.map(({ id, label, keywords }) => ({ id, label, keywords }));
-  const out = { v: 1, built: new Date().toISOString(), count: items.length, groups, catalogs: catState, items };
+  const out = { v: 1, built: new Date().toISOString(), count: items.length, groups, catalogs: catState, feeds: feedState, items };
   await mkdir(dirname(INDEX), { recursive: true });
   await writeFile(INDEX, JSON.stringify(out));
 
