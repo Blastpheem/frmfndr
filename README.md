@@ -15,7 +15,7 @@ data/sources.json ──► "Build and deploy" workflow (daily + on every push) 
                        5. publish app + data together
 ```
 
-- **Curated, predictable:** results come from the sources in `data/sources.json`: Tumblr blogs and tags, design publication feeds (Dezeen, designboom, Yanko Design, Design Milk, Core77, Leibal, MaterialDistrict, Car Body Design, Parametric Architecture), and the collections of Cooper Hewitt, the V&A, the Art Institute of Chicago, The Met and Wikimedia Commons. None needs a key except Tumblr.
+- **Curated, predictable:** results come from the sources in `data/sources.json`: Tumblr blogs and tags, design publication feeds (Dezeen and its topic feeds such as product design, materials, 3D printing, cars, lighting and seating; designboom, Yanko Design, Design Milk, Core77, Leibal, Sight Unseen, Gessato, DesignWanted, Minimalissimo, Yatzer, Yellowtrace, Formtrends, Parametric Architecture), and the collections of Cooper Hewitt, the V&A, the Art Institute of Chicago, The Met and Wikimedia Commons, limited to objects made from 1920 on (`catalogs.minYear`). None needs a key except Tumblr. WordPress feeds are read back through their archives (`?paged=N`, `feedPagesPerRun` pages a day up to `feedDepth`), feeds without pictures use each article's share image, and Tumblr tags backfill up to `tagDepth`. `scripts/feed-probe.mjs` (workflow "Feed probe") checks whether a candidate feed works before you add it.
 - **The map:** the browser downloads one compact summary of the whole library once (compressed visual fingerprints, exact chip/slider scores, a word index), cached until the library changes. Every search ranks all items in one pass, however many subjects it mixes.
 - **Exact re-check:** the top 150 matches are re-scored with full-precision fingerprints, so the compression doesn't change what you see first.
 - **Details per page:** titles, image links and credits load for the results you're about to see, from small chunk files grouped by visual similarity.
@@ -66,7 +66,8 @@ Add them as repo secrets `IG_ACCESS_TOKEN` and `IG_USER_ID`. The next refresh th
 
 Open `data/sources.json`. Each group has:
 - `tumblr`: blog names (the part after `tumblr.com/`)
-- `tags`: Tumblr-wide tag feeds (e.g. `"car design"`). These are broader, so keep them specific.
+- `tags`: Tumblr-wide tag feeds (e.g. `"car design"`). These are broader, so keep them specific. Tags also teach the aesthetic chips what each aesthetic looks like.
+- `feeds`: `{id, name, url, home}`; add `"paged": false` for feeds that can't page back.
 - `instagram`: usernames, used only when Instagram is connected
 - `catalogTerms`: words searched in the museum catalogs (`catalogs` at the bottom switches museums on/off and sets how many objects per term)
 
