@@ -25,6 +25,7 @@ import { tokens } from '../js/library.js';
 import { AESTHETICS, FORM_SETS } from '../js/vocab.js';
 import { clipSafety, loadLists, verdict, RULES, strictSources, sourceKey as modSourceKey } from './moderation.mjs';
 import { tagChips } from './chips.mjs';
+import { findDups } from './dups.mjs';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
 
@@ -203,6 +204,14 @@ for (let iter = 0; iter < 8; iter++) {
 // Order clusters along the first component so neighbouring chunks look alike, then pack.
 const clusters = Array.from({ length: nC }, () => []);
 for (const i of vecIdx) clusters[assign[i]].push(i);
+
+// Near-duplicates (the same picture reposted or re-catalogued): grouped here, and the app shows only
+// the first of each group it reveals.
+const DUP_COS = +(process.env.DUP_COS || 0.95);
+const tDup = Date.now();
+const dups = findDups(X, D, clusters, items, { cos: DUP_COS });
+log(`Duplicates: ${dups.groups.length} groups, ${dups.groups.reduce((s, g) => s + g.length - 1, 0)} extra copies at cosine ≥ ${DUP_COS} (${((Date.now() - tDup) / 1000).toFixed(1)}s). Pairs by similarity: ${dups.bands.map(([e, n]) => `≥${e}: ${n}`).join(', ')}`);
+if (process.env.DUP_REPORT) for (const [e, rows] of dups.samples) { log(`  pairs ≥ ${e}:`); for (const r of rows) log('    ' + r); }
 const clusterOrder = [...clusters.keys()].filter((c) => clusters[c].length).sort((a, b) => cent[a * K] - cent[b * K] || cent[a * K + 1] - cent[b * K + 1]);
 const order = [];
 const chunkStarts = [0];
@@ -297,6 +306,8 @@ await writeFile(join(OUT, 'map/items.bin'), Buffer.from(itemsBin.buffer));
 await writeFile(join(OUT, 'map/vec.bin'), Buffer.from(vecBin.buffer));
 await writeFile(join(OUT, 'map/scores.bin'), Buffer.from(scoreBin.buffer));
 await writeFile(join(OUT, 'map/chips.bin'), Buffer.from(chipsBin.buffer));
+const mapPos = new Int32Array(N); order.forEach((i, mi) => { mapPos[i] = mi; });
+await writeFile(join(OUT, 'map/dups.json'), JSON.stringify(dups.groups.map((g) => g.map((i) => mapPos[i]).sort((a, b) => a - b))));
 await writeFile(join(OUT, 'map/proj.bin'), Buffer.from(proj.buffer));
 await writeFile(join(OUT, 'map/words.json'), JSON.stringify(vocab));
 await writeFile(join(OUT, 'map/words.bin'), wordsBin);
@@ -338,6 +349,7 @@ const meta = {
   catalogs: index.catalogs || {},
   removed: removed.length,
   chipIds: AESTHETICS.map((a) => a.id),
+  dupGroups: dups.groups.length,
   chipStats,
 };
 await writeFile(join(OUT, 'map/meta.json'), JSON.stringify(meta));

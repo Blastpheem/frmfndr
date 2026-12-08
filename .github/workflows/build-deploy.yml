@@ -87,6 +87,7 @@ jobs:
       - name: Build library map (leaves out anything not work-appropriate)
         env:
           MODERATION_REPORT: 60
+          DUP_REPORT: 1
         run: node scripts/build-map.mjs state _site/data
 
       - name: Assemble site

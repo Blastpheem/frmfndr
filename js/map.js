@@ -22,6 +22,7 @@ export async function loadMap() {
     get('ids.txt', 'text'), get('items.bin'), get('vec.bin'), get('scores.bin'), get('proj.bin'), get('words.json', 'json'), get('words.bin'),
   ]);
   const chipsBuf = meta.chipIds ? await get('chips.bin').catch(() => null) : null;
+  const dupList = meta.dupGroups !== undefined ? await get('dups.json', 'json').catch(() => []) : [];
   const N = meta.count, K = meta.K, D = meta.D;
   const ib = new Uint8Array(items);
   const M = {
@@ -49,6 +50,9 @@ export async function loadMap() {
     M.notes[i] = ib[i * 5 + 3];
     M.flags[i] = ib[i * 5 + 4];
   }
+  // Near-duplicate groups from the build: dupOf[i] = group number, or -1.
+  M.dupOf = new Int32Array(N).fill(-1);
+  dupList.forEach((g, k) => { for (const i of g) if (i < N) M.dupOf[i] = k; });
   M.groupIndex = new Map((meta.groups || []).map((g, i) => [g.id, i]));
   M.withVectors = meta.withVectors;
   pruneCaches(v);

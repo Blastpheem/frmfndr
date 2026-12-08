@@ -1,5 +1,5 @@
 // FRMFNDR service worker: app shell offline, recent thumbnails cached, API always live.
-const VERSION = 'frmfndr-v10';
+const VERSION = 'frmfndr-v11';
 const SHELL = `${VERSION}-shell`;
 const IMAGES = `${VERSION}-img`;
 const DATA = 'frmfndr-data'; // kept across app versions; old library versions are pruned by the app

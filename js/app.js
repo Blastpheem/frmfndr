@@ -136,7 +136,7 @@ async function runSearch() {
   session?.ctrl.abort();
   const ctrl = new AbortController();
   const s = settings.get();
-  const me = (session = { ctrl, seen: new Set(), count: 0, order: [], tail: [], shown: 0, loading: false });
+  const me = (session = { ctrl, seen: new Set(), seenDup: new Set(), seenImg: new Set(), seenTitle: new Set(), purged: 0, count: 0, order: [], tail: [], shown: 0, loading: false });
   gridM.clear();
   if (!M) {
     setStatus(mapError ? `The library couldn't load (${esc(mapError)}). Check your connection and reload.` : 'Loading the library…');
@@ -231,7 +231,13 @@ async function loadMore() {
     const slice = [];
     while (slice.length < PAGE && me.shown < total) {
       const k = me.shown++;
-      slice.push(k < me.order.length ? me.order[k] : me.tail[k - me.order.length]);
+      const x = k < me.order.length ? me.order[k] : me.tail[k - me.order.length];
+      // Duplicate purge: only the first (highest-ranked) copy of a picture is revealed.
+      if (typeof x === 'number' && M.dupOf) {
+        const g = M.dupOf[x];
+        if (g >= 0) { if (me.seenDup.has(g)) { me.purged++; continue; } me.seenDup.add(g); }
+      }
+      slice.push(x);
     }
     const libIdx = slice.filter((x) => typeof x === 'number');
     const det = libIdx.length ? await getDetails(M, libIdx) : [];
@@ -383,6 +389,33 @@ function makeCard(item, n, { onRemove } = {}) {
   return node;
 }
 
+// Keys that identify one picture across copies: Tumblr's media hash, or the file name without size suffixes.
+function imageKey(url) {
+  if (!url) return '';
+  try {
+    const u = new URL(url, location.href);
+    const tm = u.hostname.endsWith('media.tumblr.com') && u.pathname.match(/^\/([0-9a-f]{16,})\//i);
+    if (tm) return 'tm:' + tm[1].toLowerCase();
+    const file = u.pathname.split('/').pop().toLowerCase()
+      .replace(/\.(jpe?g|png|webp|gif|avif)$/, '')
+      .replace(/[-_@](\d{2,4}x\d{2,4}|\d{2,4}w|scaled|large|medium|small|thumb\w*|\dx)$/g, '')
+      .replace(/[-_](\d{2,4}x\d{2,4}|\d{2,4}w|scaled)$/g, '')
+      .replace(/^\d{2,4}px-/, '');
+    if (/^(image|img|photo|picture|untitled|default|cover|hero|main|featured|thumbnail|large|original)[-_\d]*$/.test(file)) return '';
+    return file.length >= 6 ? u.hostname.replace(/^(www|cdn|static|media|images?)\d*\./, '') + '/' + file : '';
+  } catch { return ''; }
+}
+function titleKey(t) {
+  const k = String(t || '').toLowerCase().replace(/https?:\S+/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  return k.length >= 24 ? k.slice(0, 80) : '';
+}
+function noteDuplicates(me) {
+  if (session !== me || !me.purged) return;
+  let el = document.getElementById('dupNote');
+  if (!el) { el = document.createElement('span'); el.id = 'dupNote'; el.className = 'note'; $('#status').append(el); }
+  el.textContent = ` · ${me.purged.toLocaleString()} duplicate${me.purged === 1 ? '' : 's'} hidden`;
+}
+
 function appendItems(items) {
   const me = session;
   const entries = [];
@@ -390,11 +423,17 @@ function appendItems(items) {
     const key = it.full || it.id;
     if (me.seen.has(key)) continue;
     me.seen.add(key);
+    // Same picture under another address or size, or the same post reblogged with its caption.
+    const ik = imageKey(it.full || it.thumb), tk = titleKey(it.title);
+    if ((ik && me.seenImg.has(ik)) || (tk && me.seenTitle.has(tk))) { me.purged++; continue; }
+    if (ik) me.seenImg.add(ik);
+    if (tk) me.seenTitle.add(tk);
     me.count += 1;
     const card = makeCard(it, me.count);
     card.style.animationDelay = `${Math.min(entries.length, 12) * 30}ms`;
     entries.push({ node: card, ratio: it.h / it.w });
   }
+  noteDuplicates(me);
   gridM.append(entries);
 }
 
