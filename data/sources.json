@@ -463,6 +463,96 @@
           "home": "https://www.dezeen.com/tag/biomimicry/"
         }
       ]
+    },
+    {
+      "id": "branding",
+      "label": "Branding & Identity",
+      "tumblr": [],
+      "tags": [
+        "logo design",
+        "brand identity",
+        "visual identity",
+        "identity design",
+        "branding design",
+        "logotype",
+        "wordmark",
+        "packaging design",
+        "corporate identity",
+        "logo inspiration",
+        "graphic design",
+        "typography design"
+      ],
+      "feeds": [
+        {
+          "id": "identitydesigned",
+          "name": "Identity Designed",
+          "url": "https://identitydesigned.com/feed/",
+          "home": "https://identitydesigned.com/"
+        },
+        {
+          "id": "bpando",
+          "name": "BP&O",
+          "url": "https://bpando.org/feed/",
+          "home": "https://bpando.org/"
+        },
+        {
+          "id": "thedieline",
+          "name": "The Dieline",
+          "url": "https://thedieline.com/feed",
+          "home": "https://thedieline.com/"
+        },
+        {
+          "id": "abduzeedo",
+          "name": "Abduzeedo",
+          "url": "https://abduzeedo.com/rss.xml",
+          "home": "https://abduzeedo.com/",
+          "paged": false
+        },
+        {
+          "id": "mindsparkle",
+          "name": "Mindsparkle Mag",
+          "url": "https://mindsparklemag.com/feed/",
+          "home": "https://mindsparklemag.com/",
+          "paged": false
+        },
+        {
+          "id": "yanko-packaging",
+          "name": "Yanko Design",
+          "url": "https://www.yankodesign.com/category/packaging/feed/",
+          "home": "https://www.yankodesign.com/category/packaging/"
+        },
+        {
+          "id": "dezeen-branding",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/branding/feed/",
+          "home": "https://www.dezeen.com/tag/branding/"
+        },
+        {
+          "id": "dezeen-logos",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/logos/feed/",
+          "home": "https://www.dezeen.com/tag/logos/"
+        },
+        {
+          "id": "dezeen-packaging",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/packaging/feed/",
+          "home": "https://www.dezeen.com/tag/packaging/"
+        },
+        {
+          "id": "dezeen-graphics",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/graphics/feed/",
+          "home": "https://www.dezeen.com/tag/graphics/"
+        },
+        {
+          "id": "dezeen-typography",
+          "name": "Dezeen",
+          "url": "https://www.dezeen.com/tag/typography/feed/",
+          "home": "https://www.dezeen.com/tag/typography/"
+        }
+      ],
+      "catalogTerms": []
     }
   ],
   "catalogs": {

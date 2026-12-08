@@ -239,7 +239,7 @@ async function main() {
   const catState = { ...(prev.catalogs || {}) };
   // Re-search a catalog when its terms or its connector change
   const perTermFor = (id) => catCfg[id]?.perTerm || catCfg.perTerm || 40;
-  const hashFor = (id) => createHash('sha1').update(JSON.stringify([CATALOGS[id].version || 1, perTermFor(id), catCfg.minYear || 0, cfg.groups.map((g) => [g.id, g.catalogTerms || []])])).digest('hex').slice(0, 12);
+  const hashFor = (id) => createHash('sha1').update(JSON.stringify([CATALOGS[id].version || 1, perTermFor(id), catCfg.minYear || 0, cfg.groups.filter((g) => g.catalogTerms?.length).map((g) => [g.id, g.catalogTerms])])).digest('hex').slice(0, 12);
   const enabledCats = Object.keys(CATALOGS).filter((id) => catCfg[id]?.enabled);
   const minYear = catCfg.minYear || 0;
   for (const c of Object.values(CATALOGS)) c.minYear = minYear;

@@ -39,7 +39,8 @@ export async function loadMap() {
     postingsBytes: new Uint8Array(words, (vocab.length + 1) * 4),
     postingsCache: new Map(),
     details: new Map(), fullVecs: new Map(), queryCache: new Map(),
-    chipBits: chipsBuf && chipsBuf.byteLength === meta.count * 2 ? new Uint16Array(chipsBuf) : null,
+    // One bit per chip: 32-bit words since there are more than 16 chips (older maps used 16-bit).
+    chipBits: !chipsBuf ? null : chipsBuf.byteLength === meta.count * 4 ? new Uint32Array(chipsBuf) : chipsBuf.byteLength === meta.count * 2 ? new Uint16Array(chipsBuf) : null,
     chipBit: Object.fromEntries((meta.chipIds || []).map((id, k) => [id, 1 << k])),
   };
   for (let i = 0; i < N; i++) {

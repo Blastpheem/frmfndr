@@ -171,7 +171,7 @@ if (anchors) {
   scoreArr[SCORES.length - 1] = zscore(Float32Array.from(g, (x, i) => x - j[i]), hasVec);
 }
 // Aesthetic chips: trained per-chip tagging replaces the plain description match.
-let chipMember = new Uint16Array(N), chipStats = [];
+let chipMember = new Uint32Array(N), chipStats = [];
 if (anchors?.chipVis) {
   const t = tagChips(items, X, hasVec, anchors.chipVis);
   chipMember = t.member; chipStats = t.stats;
@@ -264,7 +264,7 @@ const groups = index.groups || [];
 const gIndex = new Map(groups.map((g, i) => [g.id, i]));
 
 const itemsBin = new Uint8Array(N * 5);
-const chipsBin = new Uint16Array(N);
+const chipsBin = new Uint32Array(N);
 const vecBin = new Int8Array(N * K);
 const scoreBin = new Int8Array(N * SCORES.length).fill(-128);
 order.forEach((i, mi) => {

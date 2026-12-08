@@ -80,7 +80,7 @@ function train(X, pos, neg, { iters = 250, lr = 0.05, l2 = 1e-3 } = {}) {
  * @param X      Float32Array(N*512) unit fingerprints (zeros where missing)
  * @param has    Uint8Array(N) 1 where the item has a fingerprint
  * @param vis    { [chipId]: { pos: number[][], neg: number[][] } } CLIP text fingerprints
- * @returns { ids, score: Float32Array[] (z, per chip), member: Uint16Array (bit per chip), stats[] }
+ * @returns { ids, score: Float32Array[] (z, per chip), member: Uint32Array (bit per chip), stats[] }
  */
 export function tagChips(items, X, has, vis, opts = {}) {
   const N = items.length;
@@ -88,7 +88,7 @@ export function tagChips(items, X, has, vis, opts = {}) {
   const minCount = opts.minCount ?? 120;    // …or fewer than this many images
   const recallTarget = opts.recall ?? 0.6;
   const idx = [...Array(N).keys()].filter((i) => has[i]);
-  const member = new Uint16Array(N);
+  const member = new Uint32Array(N);
   const scores = [];
   const stats = [];
 

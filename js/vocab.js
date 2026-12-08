@@ -72,6 +72,13 @@ export const AESTHETICS = [
     labels: ['minimal', 'minimalist', 'minimalism', 'muji', 'reductive', 'less is more', 'pared back', 'pared down'],
     vis: ['a minimalist object with very few parts on an empty background', 'a reduced simple form in a single color', 'a calm minimal interior with almost nothing in it'],
     neg: ['a busy cluttered room', 'an ornate decorated object', 'a complex machine with many parts'] },
+  { id: 'branding', label: 'Branding & Logo', q: 'brand identity logo',
+    labels: ['branding', 'brand identity', 'visual identity', 'identity design', 'corporate identity', 'rebrand', 'rebranding', 'brand refresh',
+      'logo design', 'logotype', 'logomark', 'wordmark', 'lettermark', 'monogram logo', 'new logo', 'packaging design', 'brand guidelines'],
+    vis: ['a logo design presented on a plain background', 'a brand identity system shown on business cards, stationery and signage',
+      'a bold wordmark logotype', 'a packaging design with brand graphics and typography', 'a grid of logo marks and symbols',
+      'a brand identity applied to posters, bags and mockups'],
+    neg: ['a photo of a product with no graphics or text', 'an architectural photo of a building', 'a fine art painting', 'a furniture photo in a room'] },
 ].map((a) => ({ ...a, syn: a.labels }));
 
 // Visual anchors for the form slider (used with image embeddings).
@@ -116,4 +123,5 @@ export const DEFAULT_GROUPS = [
   { id: 'auto', label: 'Automotive' },
   { id: 'interiors', label: 'Interiors & Architecture' },
   { id: 'computational', label: 'Biomimicry & Computational' },
+  { id: 'branding', label: 'Branding & Identity' },
 ];
